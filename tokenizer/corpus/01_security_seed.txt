@@ -1,0 +1,222 @@
+
+CVE-2021-44228 (Log4Shell) is a critical remote code execution vulnerability in Apache Log4j 2.x.
+The vulnerability exists in the JNDI lookup feature which allows an attacker to execute arbitrary
+code by sending a specially crafted log message. The CVSS score is 10.0 (Critical). Affected
+versions include Log4j 2.0-beta9 through 2.14.1. Mitigation includes upgrading to Log4j 2.17.0
+or later, or setting the system property log4j2.formatMsgNoLookups=true.
+
+CVE-2024-3094 is a supply chain compromise of the XZ Utils library (versions 5.6.0 and 5.6.1).
+A malicious backdoor was inserted into the build process that could allow unauthorized remote
+access via SSH. The CVSS score is 10.0. This was discovered by Andres Freund when investigating
+SSH performance issues. Affected systems include Linux distributions that packaged the compromised
+versions. Immediate mitigation requires downgrading to XZ Utils 5.4.x or earlier.
+
+CVE-2023-44487 (HTTP/2 Rapid Reset) allows denial of service attacks against HTTP/2 servers.
+The attacker sends a stream of RST_STREAM frames immediately after opening streams, causing
+resource exhaustion on the server. CVSS 7.5 (High). Affected software includes nginx, Apache
+httpd, and various cloud load balancers. Mitigation includes rate limiting RST_STREAM frames
+and upgrading to patched server versions.
+
+CVE-2017-0144 (EternalBlue) exploits a vulnerability in Microsoft's implementation of the SMB
+protocol. It allows remote code execution by sending specially crafted packets to the SMBv1
+server. This vulnerability was used by the WannaCry ransomware and NotPetya wiper. CVSS 8.1.
+Affected: Windows Vista through Windows Server 2008 R2. Mitigation: MS17-010 security update
+and disabling SMBv1.
+
+
+MITRE ATT&CK Technique T1059 - Command and Scripting Interpreter
+Adversaries may abuse command and script interpreters to execute commands, scripts, or binaries.
+Sub-techniques include: T1059.001 PowerShell, T1059.002 AppleScript, T1059.003 Windows Command
+Shell, T1059.004 Unix Shell, T1059.005 Visual Basic, T1059.006 Python, T1059.007 JavaScript.
+Detection: Monitor process creation events, command-line arguments, and script execution logs.
+Look for encoded PowerShell commands (powershell -enc), unusual script interpreters running
+from temp directories, or bash/sh spawned by web server processes.
+
+MITRE ATT&CK Technique T1053 - Scheduled Task/Job
+Adversaries may abuse task scheduling to execute malicious code at system startup or on a
+scheduled basis for persistence. On Windows, this includes schtasks.exe and at.exe. On Linux,
+cron jobs (/etc/crontab, crontab -l) and systemd timers. Detection: Monitor for new scheduled
+tasks via Windows Event ID 4698, changes to crontab files, and new systemd timer units.
+
+MITRE ATT&CK Technique T1078 - Valid Accounts
+Adversaries may obtain and abuse credentials of existing accounts for initial access, persistence,
+privilege escalation, or defense evasion. Sub-techniques: T1078.001 Default Accounts, T1078.002
+Domain Accounts, T1078.003 Local Accounts, T1078.004 Cloud Accounts. Detection: Monitor
+authentication logs for impossible travel, failed login bursts followed by success, and
+logins from unusual IP addresses or user agents. Correlate with Active Directory logs.
+
+MITRE ATT&CK Technique T1566 - Phishing
+Adversaries may send phishing messages to gain access to victim systems. T1566.001 Spearphishing
+Attachment uses malicious files attached to emails. T1566.002 Spearphishing Link uses URLs
+pointing to malicious sites. T1566.003 Spearphishing via Service uses third-party services
+like social media or messaging apps. Detection: Email gateway analysis, URL sandboxing,
+attachment detonation, and user reporting mechanisms.
+
+
+Mar 15 09:23:45 web-server-01 sshd[12345]: Failed password for root from 192.168.1.100 port 22 ssh2
+Mar 15 09:23:47 web-server-01 sshd[12346]: Failed password for root from 192.168.1.100 port 22 ssh2
+Mar 15 09:23:49 web-server-01 sshd[12347]: Failed password for admin from 192.168.1.100 port 22 ssh2
+Mar 15 09:23:51 web-server-01 sshd[12348]: Failed password for admin from 192.168.1.100 port 22 ssh2
+Mar 15 09:23:53 web-server-01 sshd[12349]: Accepted password for admin from 192.168.1.100 port 22 ssh2
+Analysis: SSH brute-force attack from 192.168.1.100 targeting root and admin accounts. Multiple
+failed attempts followed by a successful login suggests credential compromise. Severity: HIGH.
+Immediate actions: Verify the login is legitimate, check for unauthorized changes, review
+auth.log for lateral movement, and consider blocking the source IP.
+
+10.0.0.5 - - [15/Mar/2024:14:22:33 +0000] "GET /admin/config.php HTTP/1.1" 200 4523
+10.0.0.5 - - [15/Mar/2024:14:22:35 +0000] "GET /admin/../../../etc/passwd HTTP/1.1" 403 289
+10.0.0.5 - - [15/Mar/2024:14:22:36 +0000] "GET /admin/..%2f..%2f..%2fetc/passwd HTTP/1.1" 200 1847
+10.0.0.5 - - [15/Mar/2024:14:22:38 +0000] "POST /admin/upload.php HTTP/1.1" 200 89
+Analysis: Path traversal attack with URL encoding bypass. The attacker first tried a direct
+traversal (blocked by WAF), then used URL-encoded slashes (%2f) to bypass the filter. The
+200 response on the encoded attempt indicates the WAF was bypassed. The subsequent POST to
+upload.php suggests web shell deployment. Severity: CRITICAL.
+
+{"timestamp":"2024-03-15T10:15:23Z","source":"firewall","action":"DENY","src_ip":"203.0.113.50",
+"dst_ip":"10.0.1.25","dst_port":445,"protocol":"TCP","rule":"BLOCK_SMB_EXTERNAL",
+"bytes":0,"reason":"Inbound SMB from external network"}
+{"timestamp":"2024-03-15T10:15:24Z","source":"firewall","action":"DENY","src_ip":"203.0.113.50",
+"dst_ip":"10.0.1.25","dst_port":3389,"protocol":"TCP","rule":"BLOCK_RDP_EXTERNAL",
+"bytes":0,"reason":"Inbound RDP from external network"}
+{"timestamp":"2024-03-15T10:15:25Z","source":"firewall","action":"ALLOW","src_ip":"203.0.113.50",
+"dst_ip":"10.0.1.25","dst_port":443,"protocol":"TCP","rule":"ALLOW_HTTPS",
+"bytes":1523,"reason":"HTTPS allowed"}
+Analysis: External reconnaissance scanning from 203.0.113.50. The attacker probed SMB (445)
+and RDP (3389) ports which were correctly blocked by firewall rules. However, HTTPS (443) was
+allowed, which is expected but should be monitored for subsequent exploitation attempts.
+
+
+Sigma Rule - Suspicious PowerShell Encoded Command:
+title: Suspicious PowerShell Encoded Command Execution
+id: f4a6e5c2-7b3d-4e8f-9a1c-2d5e6f7a8b9c
+status: experimental
+description: Detects execution of PowerShell with encoded command that may indicate obfuscated malicious activity
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        CommandLine|contains:
+            - '-enc '
+            - '-EncodedCommand '
+            - '-encodedcommand '
+            - 'FromBase64String'
+    condition: selection
+level: high
+tags:
+    - attack.execution
+    - attack.t1059.001
+
+YARA Rule - Generic WebShell Detection:
+rule webshell_generic {
+    meta:
+        description = "Detects common web shell patterns"
+        author = "CyberLLM"
+        severity = "high"
+    strings:
+        $php1 = "eval($_POST" ascii
+        $php2 = "eval($_GET" ascii
+        $php3 = "eval($_REQUEST" ascii
+        $php4 = "system($_" ascii
+        $php5 = "passthru($_" ascii
+        $php6 = "exec($_" ascii
+        $php7 = "shell_exec($_" ascii
+        $asp1 = "eval(Request" ascii nocase
+        $asp2 = "Execute(Request" ascii nocase
+    condition:
+        any of them
+}
+
+Snort Rule - SQL Injection Detection:
+alert tcp $EXTERNAL_NET any -> $HTTP_SERVERS $HTTP_PORTS (
+    msg:"SQL Injection Attempt - UNION SELECT";
+    flow:established,to_server;
+    content:"UNION"; nocase; http_uri;
+    content:"SELECT"; nocase; http_uri;
+    distance:0; within:20;
+    sid:1000001; rev:1;
+    classtype:web-application-attack;
+    reference:cve,2024-0001;
+)
+
+
+Zero Trust Architecture is a security framework that assumes no user, device, or network
+should be inherently trusted. Key principles include: verify explicitly (always authenticate
+and authorize based on all available data), use least-privilege access (limit user access with
+just-in-time and just-enough-access), and assume breach (minimize blast radius and segment
+access, verify end-to-end encryption, and use analytics for visibility and threat detection).
+
+The NIST Cybersecurity Framework (CSF) organizes security activities into five core functions:
+Identify (asset management, risk assessment), Protect (access control, data security, training),
+Detect (anomalies, continuous monitoring, detection processes), Respond (response planning,
+communications, analysis, mitigation), and Recover (recovery planning, improvements,
+communications). Each function contains categories and subcategories with informative references
+to existing standards like ISO 27001, COBIT, and CIS Controls.
+
+The OWASP Top 10 (2021) lists the most critical web application security risks:
+A01:2021 Broken Access Control - moved up from #5. 94% of applications tested for broken access.
+A02:2021 Cryptographic Failures - previously Sensitive Data Exposure.
+A03:2021 Injection - includes SQL injection, XSS, and command injection.
+A04:2021 Insecure Design - new category focusing on design flaws.
+A05:2021 Security Misconfiguration - 90% of applications tested for misconfiguration.
+A06:2021 Vulnerable and Outdated Components - previously Using Components with Known Vulnerabilities.
+A07:2021 Identification and Authentication Failures - previously Broken Authentication.
+A08:2021 Software and Data Integrity Failures - new category.
+A09:2021 Security Logging and Monitoring Failures - previously Insufficient Logging & Monitoring.
+A10:2021 Server-Side Request Forgery (SSRF) - new entry from community survey.
+
+Incident Response follows a structured lifecycle: Preparation (tools, procedures, training),
+Identification (detect and determine scope), Containment (short-term isolation, long-term
+containment), Eradication (remove threat artifacts, patch vulnerabilities), Recovery (restore
+systems, verify integrity), and Lessons Learned (document findings, update procedures).
+
+
+The TCP three-way handshake establishes a connection: SYN (client sends SYN packet with initial
+sequence number), SYN-ACK (server responds with SYN-ACK acknowledging the client's sequence
+and providing its own), ACK (client acknowledges server's sequence). Connection teardown uses
+FIN and FIN-ACK packets. A TCP RST packet forcefully terminates a connection.
+
+DNS (Domain Name System) resolution process: Client queries local resolver, resolver checks
+cache, if miss queries root nameserver (.root), root directs to TLD nameserver (.com),
+TLD directs to authoritative nameserver (example.com), authoritative returns the IP address.
+DNS record types: A (IPv4), AAAA (IPv6), CNAME (alias), MX (mail), NS (nameserver),
+TXT (text, used for SPF/DKIM/DMARC), SOA (start of authority), PTR (reverse lookup).
+
+TLS 1.3 handshake is completed in 1-RTT (round trip time) compared to TLS 1.2's 2-RTT.
+The client sends ClientHello with supported cipher suites and key shares. The server responds
+with ServerHello, selects parameters, and sends encrypted extensions, certificate, and Finished.
+The client verifies the certificate chain, sends Finished, and the connection is established.
+Cipher suites in TLS 1.3: TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384,
+TLS_CHACHA20_POLY1305_SHA256.
+
+IP addressing: IPv4 uses 32-bit addresses (e.g., 192.168.1.1), IPv6 uses 128-bit addresses
+(e.g., 2001:0db8:85a3:0000:0000:8a2e:0370:7334). Private IP ranges: 10.0.0.0/8,
+172.16.0.0/12, 192.168.0.0/16. Subnet masks define network/host portions. CIDR notation
+(e.g., /24 = 255.255.255.0 = 256 addresses, /16 = 65536 addresses).
+
+
+nmap -sV -sC -p- -T4 target.example.com
+The -sV flag enables version detection, -sC runs default NSE scripts, -p- scans all 65535
+ports, and -T4 sets aggressive timing. This is a comprehensive service enumeration scan.
+For stealth: nmap -sS -T2 --randomize-hosts -D RND:5 target.example.com
+SYN scan (-sS) only sends SYN packets (doesn't complete handshake), -T2 is polite timing,
+--randomize-hosts shuffles target order, -D adds decoy addresses.
+
+tcpdump -i eth0 'tcp port 80 and host 192.168.1.1' -w capture.pcap
+Captures TCP traffic on port 80 to/from 192.168.1.1, saves to PCAP file for analysis.
+tcpdump -r capture.pcap -A 'tcp[tcpflags] & (tcp-syn) != 0' | head -50
+Reads the capture, shows ASCII content of SYN packets.
+
+Wireshark display filters:
+  tcp.port == 443 && tls.handshake.type == 1    # TLS ClientHello packets
+  http.request.method == "POST"                  # HTTP POST requests
+  dns.qry.name contains "malicious"             # DNS queries for suspicious domains
+  ip.src == 10.0.0.0/8 && ip.dst != 10.0.0.0/8 # Internal to external traffic
+
+volatility -f memory.dump --profile=Win10x64 pslist
+Lists running processes from a memory dump. Other useful plugins:
+  netscan - active network connections
+  malfind - detect injected/hollowed code
+  dlllist - loaded DLLs per process
+  handles - open handles (files, registry, mutexes)
+  hivelist - registry hives in memory

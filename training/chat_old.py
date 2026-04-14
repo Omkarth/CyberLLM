@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""
+CyberLLM — Interactive Chat Interface
+
+Chat with your fine-tuned CyberLLM model locally.
+Runs on Apple M4 MPS — no cloud needed.
+
+Usage:
+    # Chat with SFT model
+    python training/chat.py
+
+    # Chat with specific model
+    python training/chat.py --model checkpoints/sft/best/model.pt
+
+    # Adjust generation
+    python training/chat.py --temperature 0.7 --max-tokens 500
+"""
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import torch
+
+PROJECT_ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from model.config import ModelConfig
+from model.transformer import CyberLLM
+
+
+SYSTEM_PROMPT = (
+    "You are CyberLLM, a cybersecurity assistant specialized in threat analysis, "
+    "incident response, vulnerability assessment, detection engineering, and security "
+    "architecture. You provide accurate, actionable security guidance focused on "
+    "defensive security. You do not provide working exploit code or offensive tools."
+)
+
+
+def setup_tokenizer(tokenizer_path: str):
+    """Load tokenizer with special token mappings."""
+    import sentencepiece as spm
+    sp = spm.SentencePieceProcessor(model_file=tokenizer_path)
+    vocab_size = sp.get_piece_size()
+
+    token_map = {
+        "<|system|>": vocab_size - 10,
+        "<|user|>": vocab_size - 9,
+        "<|assistant|>": vocab_size - 8,
+        "<|end|>": vocab_size - 7,
+    }
+
+    # Check if tokens exist in vocab
+    for token in token_map:
+        tid = sp.piece_to_id(token)
+        if tid != sp.unk_id():
+            token_map[token] = tid
+
+    return sp, token_map
+
+
+def build_prompt(sp, token_map: dict, user_message: str, history: list = None) -> list:
+    """Build token sequence for generation."""
+    tokens = []
+
+    # System prompt
+    tokens.append(token_map["<|system|>"])
+    tokens.extend(sp.encode(SYSTEM_PROMPT))
+    tokens.append(token_map["<|end|>"])
+
+    # Conversation history
+    if history:
+        for role, message in history:
+            if role == "user":
+                tokens.append(token_map["<|user|>"])
+                tokens.extend(sp.encode(message))
+                tokens.append(token_map["<|end|>"])
+            elif role == "assistant":
+                tokens.append(token_map["<|assistant|>"])
+                tokens.extend(sp.encode(message))
+                tokens.append(token_map["<|end|>"])
+
+    # Current user message
+    tokens.append(token_map["<|user|>"])
+    tokens.extend(sp.encode(user_message))
+    tokens.append(token_map["<|end|>"])
+
+    # Start of assistant response
+    tokens.append(token_map["<|assistant|>"])
+
+    return tokens
+
+
+def generate_response(
+    model: CyberLLM,
+    sp,
+    token_map: dict,
+    user_message: str,
+    history: list = None,
+    max_new_tokens: int = 512,
+    temperature: float = 0.7,
+    top_k: int = 50,
+    top_p: float = 0.9,
+    repetition_penalty: float = 1.3,
+    device: str = "cpu",
+) -> str:
+    """Generate a response to the user message."""
+    tokens = build_prompt(sp, token_map, user_message, history)
+
+    input_ids = torch.tensor([tokens], dtype=torch.long, device=device)
+    end_id = token_map["<|end|>"]
+
+    generated = model.generate(
+        input_ids,
+        max_new_tokens=max_new_tokens,
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+        repetition_penalty=repetition_penalty,
+        eos_id=end_id,
+        use_cache=True,
+    )
+
+    # Decode only the new tokens
+    new_tokens = generated[0, len(tokens):].tolist()
+
+    # Remove end token if present
+    if end_id in new_tokens:
+        new_tokens = new_tokens[:new_tokens.index(end_id)]
+
+    # Remove other special token IDs
+    special_ids = set(token_map.values())
+    new_tokens = [t for t in new_tokens if t not in special_ids]
+
+    response = sp.decode(new_tokens)
+    return response.strip()
+
+
+def interactive_chat(
+    model_path: str,
+    config_path: str,
+    tokenizer_path: str,
+    temperature: float = 0.7,
+    max_tokens: int = 512,
+    device: str = "auto",
+):
+    """Run interactive chat loop."""
+    print("╔════════════════════════════════════════════════════════════╗")
+    print("║        CyberLLM — Cybersecurity Chat                    ║")
+    print("╚════════════════════════════════════════════════════════════╝")
+
+    # Device
+    if device == "auto":
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+    print(f"\n  Device: {device}")
+
+    # Load tokenizer
+    sp, token_map = setup_tokenizer(tokenizer_path)
+    print(f"  Tokenizer: {sp.get_piece_size():,} vocab")
+
+    # Load model
+    config = ModelConfig.from_yaml(config_path)
+    model = CyberLLM(config)
+
+    print(f"  Loading model from {model_path}...")
+    state_dict = torch.load(model_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(state_dict)
+    model = model.to(device)
+    model.eval()
+    print(f"  ✅ {model.get_num_params_str()} model loaded")
+
+    print(f"\n  Temperature: {temperature}")
+    print(f"  Max tokens: {max_tokens}")
+    print(f"\n  Type your cybersecurity questions below.")
+    print(f"  Commands: 'quit' to exit, 'clear' to reset history, 'temp N' to change temperature")
+    print(f"{'─'*60}\n")
+
+    history = []
+
+    while True:
+        try:
+            user_input = input("You: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n\nGoodbye!")
+            break
+
+        if not user_input:
+            continue
+
+        if user_input.lower() in ("quit", "exit", "q"):
+            print("\nGoodbye!")
+            break
+
+        if user_input.lower() == "clear":
+            history = []
+            print("  ✅ History cleared\n")
+            continue
+
+        if user_input.lower().startswith("temp "):
+            try:
+                temperature = float(user_input.split()[1])
+                print(f"  ✅ Temperature set to {temperature}\n")
+            except (ValueError, IndexError):
+                print("  Usage: temp 0.7\n")
+            continue
+
+        # Generate response
+        print("\nCyberLLM: ", end="", flush=True)
+        start = time.time()
+
+        response = generate_response(
+            model, sp, token_map, user_input,
+            history=history,
+            max_new_tokens=max_tokens,
+            temperature=temperature,
+            device=device,
+        )
+
+        elapsed = time.time() - start
+        print(response)
+        print(f"  [{elapsed:.1f}s]\n")
+
+        # Add to history
+        history.append(("user", user_input))
+        history.append(("assistant", response))
+
+        # Keep history manageable (last 6 turns)
+        if len(history) > 12:
+            history = history[-12:]
+
+
+def single_query(
+    model_path: str,
+    config_path: str,
+    tokenizer_path: str,
+    question: str,
+    temperature: float = 0.7,
+    max_tokens: int = 512,
+    device: str = "auto",
+):
+    """Answer a single question (non-interactive)."""
+    if device == "auto":
+        if torch.cuda.is_available():
+            device = "cuda"
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            device = "mps"
+        else:
+            device = "cpu"
+
+    sp, token_map = setup_tokenizer(tokenizer_path)
+    config = ModelConfig.from_yaml(config_path)
+    model = CyberLLM(config)
+    state_dict = torch.load(model_path, map_location="cpu", weights_only=True)
+    model.load_state_dict(state_dict)
+    model = model.to(device)
+    model.eval()
+
+    start = time.time()
+    response = generate_response(
+        model, sp, token_map, question,
+        max_new_tokens=max_tokens,
+        temperature=temperature,
+        device=device,
+    )
+    elapsed = time.time() - start
+
+    print(f"\nQuestion: {question}")
+    print(f"\nCyberLLM: {response}")
+    print(f"\n[{elapsed:.1f}s]")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="CyberLLM Chat")
+    parser.add_argument("--model", type=str, default="checkpoints/sft/best/model.pt",
+                       help="Path to model weights")
+    parser.add_argument("--config", type=str, default="configs/model_125m.yaml")
+    parser.add_argument("--tokenizer", type=str, default="tokenizer/cybersec_tokenizer.model")
+    parser.add_argument("--temperature", type=float, default=0.7)
+    parser.add_argument("--max-tokens", type=int, default=512)
+    parser.add_argument("--device", type=str, default="auto")
+    parser.add_argument("--question", type=str, default=None,
+                       help="Single question (non-interactive mode)")
+
+    args = parser.parse_args()
+
+    # Check model exists
+    if not Path(args.model).exists():
+        # Try alternative paths
+        alternatives = [
+            "checkpoints/sft/final/model.pt",
+            "checkpoints/final_model/model.pt",
+        ]
+        found = False
+        for alt in alternatives:
+            if Path(alt).exists():
+                args.model = alt
+                found = True
+                break
+        if not found:
+            print(f"  ❌ Model not found: {args.model}")
+            print(f"     Run SFT first: python training/sft.py")
+            print(f"     Or use base model: python training/chat.py --model checkpoints/final_model/model.pt")
+            return
+
+    if args.question:
+        single_query(
+            args.model, args.config, args.tokenizer,
+            args.question, args.temperature, args.max_tokens, args.device
+        )
+    else:
+        interactive_chat(
+            args.model, args.config, args.tokenizer,
+            args.temperature, args.max_tokens, args.device
+        )
+
+
+if __name__ == "__main__":
+    main()

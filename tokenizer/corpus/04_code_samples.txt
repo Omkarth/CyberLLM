@@ -1,0 +1,137 @@
+
+# Python - Simple port scanner
+import socket
+
+def scan_ports(target, ports):
+    open_ports = []
+    for port in ports:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(1)
+        result = sock.connect_ex((target, port))
+        if result == 0:
+            open_ports.append(port)
+        sock.close()
+    return open_ports
+
+common_ports = [21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 443, 445, 993, 995, 1723, 3306, 3389, 5900, 8080]
+
+# Python - Log parser
+import re
+from datetime import datetime
+from collections import Counter
+
+def parse_auth_log(filepath):
+    failed_pattern = re.compile(
+        r'(\w+\s+\d+\s+[\d:]+)\s+\S+\s+sshd\[\d+\]:\s+Failed password for (\S+) from ([\d.]+)'
+    )
+    results = {'failed_logins': [], 'source_ips': Counter(), 'target_users': Counter()}
+    with open(filepath) as f:
+        for line in f:
+            match = failed_pattern.search(line)
+            if match:
+                timestamp, user, ip = match.groups()
+                results['failed_logins'].append({'time': timestamp, 'user': user, 'ip': ip})
+                results['source_ips'][ip] += 1
+                results['target_users'][user] += 1
+    return results
+
+# Python - Hash calculator
+import hashlib
+
+def calculate_hashes(filepath):
+    md5 = hashlib.md5()
+    sha1 = hashlib.sha1()
+    sha256 = hashlib.sha256()
+    with open(filepath, 'rb') as f:
+        for chunk in iter(lambda: f.read(8192), b''):
+            md5.update(chunk)
+            sha1.update(chunk)
+            sha256.update(chunk)
+    return {
+        'md5': md5.hexdigest(),
+        'sha1': sha1.hexdigest(),
+        'sha256': sha256.hexdigest()
+    }
+
+# Bash - Security hardening script
+#!/bin/bash
+# Disable unused services
+systemctl disable telnet.socket
+systemctl disable rsh.socket
+systemctl stop avahi-daemon
+
+# Set SSH hardening
+sed -i 's/^#PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+sed -i 's/^#MaxAuthTries.*/MaxAuthTries 3/' /etc/ssh/sshd_config
+systemctl restart sshd
+
+# Configure firewall
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow 22/tcp
+ufw allow 443/tcp
+ufw enable
+
+# Set file permissions
+chmod 600 /etc/shadow
+chmod 644 /etc/passwd
+chmod 700 /root
+
+# YAML - Sigma rule
+title: Suspicious PowerShell Download Cradle
+id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+status: test
+description: Detects PowerShell download cradles commonly used by malware
+references:
+    - https://attack.mitre.org/techniques/T1059/001/
+author: CyberLLM
+date: 2024/03/15
+tags:
+    - attack.execution
+    - attack.t1059.001
+    - attack.t1105
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_powershell:
+        Image|endswith:
+            - '\\powershell.exe'
+            - '\\pwsh.exe'
+    selection_download:
+        CommandLine|contains:
+            - 'Invoke-WebRequest'
+            - 'IWR '
+            - 'wget '
+            - 'curl '
+            - 'Net.WebClient'
+            - 'DownloadString'
+            - 'DownloadFile'
+            - 'Invoke-RestMethod'
+    condition: selection_powershell and selection_download
+falsepositives:
+    - Legitimate admin scripts
+    - Software installation scripts
+level: medium
+
+# JSON - STIX 2.1 Indicator
+{
+    "type": "indicator",
+    "spec_version": "2.1",
+    "id": "indicator--a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "created": "2024-03-15T10:00:00.000Z",
+    "modified": "2024-03-15T10:00:00.000Z",
+    "name": "Malicious IP - C2 Server",
+    "description": "Known command and control server IP address",
+    "indicator_types": ["malicious-activity"],
+    "pattern": "[ipv4-addr:value = '203.0.113.100']",
+    "pattern_type": "stix",
+    "valid_from": "2024-03-15T10:00:00Z",
+    "kill_chain_phases": [
+        {
+            "kill_chain_name": "mitre-attack",
+            "phase_name": "command-and-control"
+        }
+    ]
+}

@@ -1,0 +1,44 @@
+# ============================================================================
+# CyberLLM — Python Dependencies
+# Install: pip install -r requirements.txt
+# ============================================================================
+
+# --- Core ML ---
+torch>=2.2.0
+torchvision
+torchaudio
+
+# --- Transformers Ecosystem ---
+transformers>=4.38.0
+datasets>=2.17.0
+tokenizers>=0.15.0
+accelerate>=0.27.0
+sentencepiece>=0.2.0
+
+# --- Training Utilities ---
+einops>=0.7.0
+wandb>=0.16.0
+
+# --- Config & Data ---
+pyyaml>=6.0
+numpy>=1.26.0
+pandas>=2.1.0
+
+# --- Data Pipeline ---
+datasketch>=1.6.0          # MinHash deduplication
+xxhash>=3.4.0              # Fast hashing for dedup
+ftfy>=6.1.0                # Fix text encoding issues
+langdetect>=1.0.9          # Language detection
+
+# --- Apple Silicon Inference (install separately if on Mac) ---
+# pip install mlx mlx-lm
+
+# --- Fine-Tuning (install when needed in Phase 5+) ---
+# pip install peft>=0.8.0
+# pip install trl>=0.7.0
+
+# --- Deployment (install when needed in Phase 8) ---
+# pip install fastapi>=0.109.0
+# pip install uvicorn>=0.27.0
+# pip install chromadb>=0.4.0
+# pip install sentence-transformers>=2.3.0

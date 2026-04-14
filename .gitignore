@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+*.egg
+
+# Data (too large for git)
+data/raw/
+data/processed/
+*.npy
+*.bin
+*.safetensors
+
+# Model checkpoints
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Tokenizer artifacts
+tokenizer/*.model
+tokenizer/*.vocab
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# W&B
+wandb/
+
+# Environment
+.env
+.python-version

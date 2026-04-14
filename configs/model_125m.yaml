@@ -1,0 +1,121 @@
+# ============================================================================
+# CyberLLM — 125M Parameter Configuration
+# Architecture: LLaMA-3 Style (Decoder-Only Transformer)
+# Target: Cybersecurity domain-specific language model
+# ============================================================================
+
+model:
+  name: "cyberllm-125m"
+  architecture: "llama"            # LLaMA-3 style decoder-only
+
+  # --- Core Dimensions ---
+  vocab_size: 32000                # BPE tokenizer (security-optimized)
+  hidden_size: 768                 # Embedding / hidden dimension
+  num_layers: 12                   # Transformer blocks
+  max_position_embeddings: 4096    # Context window (longer for log analysis)
+
+  # --- Attention ---
+  num_attention_heads: 12          # Query heads
+  num_kv_heads: 4                  # Key/Value heads (GQA: 12/4 = 3 queries per KV)
+  head_dim: 64                     # hidden_size / num_attention_heads
+
+  # --- Feed-Forward Network ---
+  intermediate_size: 2048          # SwiGLU FFN hidden dim
+  hidden_act: "silu"               # SiLU activation (part of SwiGLU)
+
+  # --- Normalization ---
+  norm_type: "rmsnorm"             # RMSNorm (pre-norm architecture)
+  rms_norm_eps: 1.0e-5
+
+  # --- Position Encoding ---
+  position_encoding: "rope"        # Rotary Position Embeddings
+  rope_theta: 10000.0              # RoPE base frequency
+  rope_scaling: null               # No scaling initially (add later for longer context)
+
+  # --- Embeddings ---
+  tie_word_embeddings: true        # Share input/output embedding weights (saves params)
+
+  # --- Dropout (0 for pretraining, add during fine-tuning) ---
+  attention_dropout: 0.0
+  hidden_dropout: 0.0
+
+  # --- Initialization ---
+  initializer_range: 0.02          # Std for weight initialization
+
+
+# ============================================================================
+# Pretraining Hyperparameters
+# ============================================================================
+training:
+  # --- Optimization ---
+  optimizer: "adamw"
+  learning_rate: 6.0e-4            # Peak LR
+  min_learning_rate: 6.0e-5        # 10x decay (cosine schedule end)
+  weight_decay: 0.1
+  adam_beta1: 0.9
+  adam_beta2: 0.95
+  adam_epsilon: 1.0e-8
+  max_grad_norm: 1.0               # Gradient clipping
+
+  # --- Schedule ---
+  lr_scheduler: "cosine"
+  warmup_steps: 1500
+  total_tokens: 8_000_000_000      # 8B tokens target
+  
+  # --- Batching ---
+  micro_batch_size: 8              # Per-GPU batch size
+  gradient_accumulation_steps: 16  # Effective batch = 8 * 16 = 128 sequences
+  sequence_length: 4096            # = 128 * 4096 = 524,288 tokens/step
+  
+  # --- Precision ---
+  mixed_precision: "bf16"          # BFloat16 (better stability than FP16)
+  
+  # --- Checkpointing ---
+  save_interval_steps: 1000
+  eval_interval_steps: 500
+  log_interval_steps: 10
+  keep_last_n_checkpoints: 5
+
+  # --- Data Mix (curriculum training) ---
+  data_mix:
+    stage_1:                       # First 30% of training
+      general_text: 0.60
+      security_text: 0.30
+      code: 0.10
+    stage_2:                       # Middle 40% of training
+      general_text: 0.30
+      security_text: 0.55
+      code: 0.15
+    stage_3:                       # Final 30% of training
+      general_text: 0.15
+      security_text: 0.70
+      code: 0.15
+
+
+# ============================================================================
+# Infrastructure
+# ============================================================================
+infrastructure:
+  # --- Cloud Training ---
+  target_gpu: "a100_80gb"
+  num_gpus: 1                      # Single GPU sufficient for 125M
+  estimated_time_hours: 14         # ~14 hrs on 1x A100
+  estimated_cost_usd: 20           # RunPod spot pricing
+  
+  # --- Local Development (M4 MacBook Air) ---
+  local_device: "mps"              # Apple Metal Performance Shaders
+  local_test_batch_size: 2         # Small batch for local testing
+  local_test_seq_length: 512       # Shorter sequences for speed
+
+
+# ============================================================================
+# Computed Values (for reference — calculated by verify script)
+# ============================================================================
+# Expected parameter count:  ~124.4M
+# Embedding params:          32000 * 768 = 24,576,000
+# Per-layer attention:       768*768*3 + 768*256*2 + 768*768 = ~2.36M (with GQA)
+# Per-layer FFN (SwiGLU):    768*2048*3 = 4,718,592
+# Per-layer total:           ~7.1M
+# All layers:                12 * 7.1M = ~85.2M
+# Final norm + LM head:      ~768 (norm) + 0 (tied) = ~768
+# Total:                     ~110M (untied) or ~134M (with embeddings counted once)
