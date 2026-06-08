@@ -17,7 +17,7 @@ import yaml
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
-REPO_ID = "Omkarth/CyberLLM-350M"  # Change to your HF username
+REPO_ID = "Omk07/CyberLLM-350M"  # Change to your HF username
 MODEL_PATH = "checkpoints/350m_sft_best.pt"
 CONFIG_PATH = "configs/model_350m.yaml"
 TOKENIZER_PATH = "tokenizer/cybersec_tokenizer.model"
@@ -67,9 +67,9 @@ cd CyberLLM
 pip install huggingface_hub torch sentencepiece pyyaml
 python -c "
 from huggingface_hub import hf_hub_download
-hf_hub_download(repo_id='Omkarth/CyberLLM-350M', filename='model.pt', local_dir='checkpoints')
-hf_hub_download(repo_id='Omkarth/CyberLLM-350M', filename='config.yaml', local_dir='checkpoints')
-hf_hub_download(repo_id='Omkarth/CyberLLM-350M', filename='cybersec_tokenizer.model', local_dir='tokenizer')
+hf_hub_download(repo_id='Omk07/CyberLLM-350M', filename='model.pt', local_dir='checkpoints')
+hf_hub_download(repo_id='Omk07/CyberLLM-350M', filename='config.yaml', local_dir='checkpoints')
+hf_hub_download(repo_id='Omk07/CyberLLM-350M', filename='cybersec_tokenizer.model', local_dir='tokenizer')
 "
 
 python training/chat.py --model checkpoints/model.pt --question "What is SQL injection?"
