@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
+import DEMO_QA from "./demo_qa.json";
 
-const API_URL = "http://localhost:5000";
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const ALERTS = [
   { id:"ALT-0847", title:"PowerShell Encoded Command Execution", source:"EDR - CrowdStrike", severity:"critical", score:92, src_ip:"10.0.12.45", dst_ip:"185.220.101.34", hostname:"WRK-FIN-042", user:"j.martinez", mitre:["T1059.001","T1027"], tactics:["Execution","Defense Evasion"],
@@ -50,6 +51,11 @@ export default function SOC() {
   const [apiUp, setApiUp] = useState(false);
   const [time, setTime] = useState(new Date());
   const chatEnd = useRef(null);
+  const [view, setView] = useState("alerts");
+  const [gchat, setGchat] = useState([]);
+  const [ginp, setGinp] = useState("");
+  const [gtyping, setGtyping] = useState(false);
+  const gchatEnd = useRef(null);
 
   // Check API health
   useEffect(() => {
@@ -59,6 +65,7 @@ export default function SOC() {
 
   useEffect(() => { const t=setInterval(()=>setTime(new Date()),1000); return()=>clearInterval(t); }, []);
   useEffect(() => { chatEnd.current?.scrollIntoView({behavior:"smooth"}); }, [chat]);
+  useEffect(() => { gchatEnd.current?.scrollIntoView({behavior:"smooth"}); }, [gchat]);
 
   const filtered = filt==="all" ? ALERTS : ALERTS.filter(a=>a.severity===filt);
   const stats = {total:5, crit:2, high:1, med:1, low:1};
@@ -132,6 +139,39 @@ export default function SOC() {
     setTyping(false);
   };
 
+  // Demo-mode matching: best keyword-overlap against pre-generated model answers
+  const matchDemo = (q) => {
+    const l = ` ${q.toLowerCase()} `;
+    let best = null, bestScore = 0;
+    for (const qa of DEMO_QA) {
+      const score = qa.keywords.filter(k => l.includes(k)).length;
+      if (score > bestScore) { best = qa; bestScore = score; }
+    }
+    return best;
+  };
+
+  const gsend = async (preset) => {
+    const m = (preset ?? ginp).trim();
+    if (!m || gtyping) return;
+    setGinp(""); setGchat(p=>[...p,{r:"u",c:m}]); setGtyping(true);
+    if (apiUp) {
+      try {
+        const res = await fetch(`${API_URL}/api/chat`, {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body: JSON.stringify({message:m})
+        });
+        const data = await res.json();
+        setGchat(p=>[...p,{r:"a",c:data.response||data.error||"No response"}]);
+      } catch { setGchat(p=>[...p,{r:"a",c:"Could not reach the CyberLLM API — falling back to demo mode. Try one of the suggested questions."}]); }
+    } else {
+      await new Promise(r=>setTimeout(r,700+Math.random()*900));
+      const hit = matchDemo(m);
+      setGchat(p=>[...p,{r:"a",c: hit ? hit.answer :
+        "Demo mode covers common security topics — try asking about SQL injection, XSS, ransomware, incident response, MITRE ATT&CK, zero trust, phishing, Kerberoasting, SIEM, EDR, or penetration testing. (Live inference answers anything when the API is connected.)"}]);
+    }
+    setGtyping(false);
+  };
+
   const mono="'Menlo','Consolas',monospace", sans="'Segoe UI',system-ui,sans-serif";
 
   return (
@@ -147,6 +187,11 @@ input::placeholder{color:#252a38}`}</style>
           <div style={{width:26,height:26,borderRadius:5,background:"linear-gradient(135deg,#00e87b,#00a858)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:"#000"}}>S</div>
           <span style={{fontSize:14,fontWeight:700,color:"#00e87b"}}>SOC Assistant</span>
           <span style={{fontSize:10,color:"#2a3048",fontFamily:mono,marginLeft:4}}>CyberLLM-350M</span>
+          <div style={{display:"flex",gap:2,marginLeft:16,background:"#0a0c14",borderRadius:5,padding:2}}>
+            {[["alerts","ALERT TRIAGE"],["chat","CHAT WITH CYBERLLM"]].map(([k,l])=>(
+              <button key={k} onClick={()=>setView(k)} style={{padding:"4px 10px",borderRadius:4,border:"none",fontSize:9.5,fontWeight:700,cursor:"pointer",fontFamily:mono,letterSpacing:.5,background:view===k?"#0f1a14":"transparent",color:view===k?"#00e87b":"#3a4058"}}>{l}</button>
+            ))}
+          </div>
         </div>
         <div style={{display:"flex",alignItems:"center",gap:14}}>
           <div style={{display:"flex",alignItems:"center",gap:5}}>
@@ -157,6 +202,51 @@ input::placeholder{color:#252a38}`}</style>
         </div>
       </div>
 
+      {view==="chat" ? (
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",maxWidth:860,width:"100%",margin:"0 auto",padding:"0 20px"}}>
+        <div style={{padding:"14px 0 10px",borderBottom:"1px solid #151a28",display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
+          <div>
+            <div style={{fontSize:15,fontWeight:700,color:"#dde0e8"}}>Chat with CyberLLM</div>
+            <div style={{fontSize:10.5,color:"#3a4058",marginTop:3}}>
+              350M-parameter transformer built from scratch — GQA attention, SwiGLU, RoPE, custom 32K tokenizer
+            </div>
+          </div>
+          <span style={{fontSize:9,color:apiUp?"#00e87b":"#eab308",fontFamily:mono,flexShrink:0}}>
+            {apiUp?"LIVE INFERENCE":"PRE-GENERATED BY THE REAL MODEL"}
+          </span>
+        </div>
+        <div style={{flex:1,overflowY:"auto",padding:"14px 0"}}>
+          {gchat.length===0&&(
+            <div style={{animation:"fs .4s ease"}}>
+              <div style={{fontSize:12,color:"#4a5068",marginBottom:12,lineHeight:1.6}}>
+                Ask a security question. {apiUp
+                  ? "Responses are generated live by the model (CPU inference — expect 30-60s)."
+                  : "Demo mode: answers below were pre-generated by the actual model running locally — pick a topic or type your own."}
+              </div>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                {DEMO_QA.slice(0,12).map(qa=>(
+                  <button key={qa.question} onClick={()=>gsend(qa.question)} style={{padding:"6px 11px",borderRadius:14,border:"1px solid #151a28",background:"#0a0c14",color:"#8890a8",fontSize:11,cursor:"pointer",fontFamily:sans}}
+                    onMouseEnter={e=>{e.currentTarget.style.borderColor="#0a3018";e.currentTarget.style.color="#00e87b"}}
+                    onMouseLeave={e=>{e.currentTarget.style.borderColor="#151a28";e.currentTarget.style.color="#8890a8"}}>{qa.question}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {gchat.map((m,i)=>(
+            <div key={i} style={{display:"flex",gap:8,marginBottom:14,animation:"fs .3s ease"}}>
+              <div style={{width:22,height:22,borderRadius:4,flexShrink:0,background:m.r==="u"?"#0e0e1e":"#081a10",border:`1px solid ${m.r==="u"?"#1a1a30":"#0a3018"}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,fontWeight:700,color:m.r==="u"?"#4444aa":"#00e87b"}}>{m.r==="u"?"Y":"C"}</div>
+              <div style={{fontSize:m.r==="a"?12:12.5,lineHeight:1.7,color:m.r==="u"?"#b8bfcc":"#8890a8",fontFamily:m.r==="a"?mono:sans,whiteSpace:"pre-wrap"}}>{m.c}</div>
+            </div>
+          ))}
+          {gtyping&&<div style={{display:"flex",gap:3,padding:6}}>{[0,1,2].map(i=><div key={i} style={{width:4,height:4,borderRadius:"50%",background:"#00e87b",animation:`p2 1.4s infinite ${i*.2}s`}}/>)}</div>}
+          <div ref={gchatEnd}/>
+        </div>
+        <div style={{display:"flex",gap:6,padding:"10px 0 16px"}}>
+          <input value={ginp} onChange={e=>setGinp(e.target.value)} onKeyDown={e=>e.key==="Enter"&&gsend()} placeholder="Ask CyberLLM a security question..." style={{flex:1,background:"#0a0c14",border:"1px solid #151a28",borderRadius:5,padding:"9px 12px",color:"#b8bfcc",fontSize:12.5,outline:"none",fontFamily:sans}}/>
+          <button onClick={()=>gsend()} disabled={gtyping} style={{padding:"9px 16px",borderRadius:5,border:"none",background:"#00e87b",color:"#000",fontWeight:700,fontSize:11.5,cursor:"pointer",fontFamily:sans}}>Send</button>
+        </div>
+      </div>
+      ) : (
       <div style={{flex:1,display:"flex",overflow:"hidden"}}>
         {/* Sidebar */}
         <div style={{width:310,borderRight:"1px solid #151a28",display:"flex",flexDirection:"column",background:"#070810"}}>
@@ -329,6 +419,7 @@ input::placeholder{color:#252a38}`}</style>
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

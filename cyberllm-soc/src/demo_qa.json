@@ -1,0 +1,198 @@
+[
+  {
+    "question": "What is SQL injection and how do I prevent it?",
+    "keywords": [
+      "sql",
+      "injection",
+      "sqli"
+    ],
+    "answer": "Injection attacks are when an attacker inserts malicious commands into input fields that get incorporated into database queries (SELECT, PEL FROM WHERE= 'user'). The user inputs are executed by the server (and ultimately all other servers), allowing unauthorized access to data and complete takeover of the application. Prevention: use parameterized statements with SQL injection detection capabilities, input validation, proper database permissions, and using web firewalls."
+  },
+  {
+    "question": "What is cross-site scripting (XSS)?",
+    "keywords": [
+      "xss",
+      "cross-site",
+      "cross site",
+      "scripting"
+    ],
+    "answer": "XSS attacks occur when an attacker injects malicious scripts into web pages that are executed in the user's browser. The most types of XSS include - Reflect XSS: injecting malicious code into URL strings, input inputs, and HTML pages. Stored XSS infectes databases and applications while persististent XSS compromises web cookies, client scripts, or the database side. Mitigation: Content Security (CSP), strong URLs, proper validation of user input, and using anti-XSS tools."
+  },
+  {
+    "question": "How does ransomware work and how do organizations defend against it?",
+    "keywords": [
+      "ransomware",
+      "ransom"
+    ],
+    "answer": "Romware is type of malware that locks files on a victim's computer or device then demands rans payments in cryptocurrency to restore access. Types: lock-encpted, symmetric crypto-cography, asymmetric cryptography-rsp20655 (eg), ellipticcurphic-RSA-AES (ECC). Common ransomware types: .brypt, .lockx. Industryspecific indicators: romware_censions.xtv and ransom notes. Prevention: backup files on offline drives or cloud services, network segmentation, regular backups, file management practices, and EDR solutions."
+  },
+  {
+    "question": "What are the phases of incident response?",
+    "keywords": [
+      "incident response",
+      "incident",
+      " ir ",
+      "phases"
+    ],
+    "answer": "five stages: Preparation \u2014 tools, procedures, training, documentation, and communication. Detection \u2014 identify incidents, analyze logs, improve detection processes, and document findings. Containment \u2014 the goal to contain threat's lateral movement, limit damage, remove files, restore systems backups, and prevent threats from spreading throughout your network/cloud environment. Not Learned \u2014 learned from incident response and follow procedures for postmortic analysis. Eradication \u2014 malware removal, system restoreups, and patches fix vulnerabilities that allowed the threat to persist. Recover \u2014 restoring systems to pre-incident levels with downtime, data access, and updated configurations."
+  },
+  {
+    "question": "What is the MITRE ATT&CK framework?",
+    "keywords": [
+      "mitre",
+      "att&ck",
+      "attack framework"
+    ],
+    "answer": "Common Framework: Ransomware (RansomDDoS): Adversaries may target a organization's network or system to deny access to their systems and files, which can impact availability for services. The variants of RansomDDoS are typically designed to operate in the background without triggering alerts or disrupting critical processes. Common variants include rrwacxkhzgq201eftju32, yvcbmnl75489yk69, wrypi5gkgd23. RansomDDoS may be designed to communicate with command and control (C2) infrastructure using UDP or other protocol-based protocols.(Citation: Mandiant Merre 2017) Common RanswDribor variants include a rrpmf5349gt6nilqjkvc2dhu2bjfw and wryxgksdzgm867."
+  },
+  {
+    "question": "What is zero trust architecture?",
+    "keywords": [
+      "zero trust",
+      "zerotrust"
+    ],
+    "answer": "Zero Trust Architecture assumes no user or device within the network are inherently trusted. Every request to access a resource, of an organization, origin from untusted sources is verified before allowed. Requets for this implementation include: no VPN (secure remote connection), no RDP (remote desktop) \u2014 all are secure within the network. and identity-aware proxies \u2014 all users devices must be authenticated every they access, of only enough to strictly gain access. Required for any or of: cloud workload environments, APIs (Alication Interface), mobile devices, or other non-enterprise-points."
+  },
+  {
+    "question": "How do I detect and prevent phishing attacks?",
+    "keywords": [
+      "phishing",
+      "phish",
+      "spearphish"
+    ],
+    "answer": "Phishing is when email message contains a link or attachment that leads to fake websites where sensitiveroofcted information can be collected. Email filtering services help identify spam emails, remove malicious attachments, verify bank transactions before funds are transferred, and check HTTPS for the pad symbol in browsers."
+  },
+  {
+    "question": "What is privilege escalation?",
+    "keywords": [
+      "privilege",
+      "escalation",
+      "privesc"
+    ],
+    "answer": "Privilege escalation occurs when an attacker gains access to elevated permissions or privileges to perform actions that are restricted on the system, such as installing software and modifying files. For example, there many times users need to install their applications without logging in out of normal hours. Privilege escalation can occur if an attacker gains access to a user account with elevated permissions or they compromise the operating system itself. Prevention: strong passwords (password managers), multi-factor authentication, and avoiding local privileges."
+  },
+  {
+    "question": "What is lateral movement and how do I detect it?",
+    "keywords": [
+      "lateral",
+      "movement"
+    ],
+    "answer": "Lateral movement refers to the attackers ability to move laterally between systems on a network in order to maintain access after compromising one system (ex: an compromised account). Common tools for this include RDP, local domain accounts, and remote shell shells. Detection should be continuous across all networks."
+  },
+  {
+    "question": "What is DNS tunneling?",
+    "keywords": [
+      "dns",
+      "tunneling",
+      "tunnel"
+    ],
+    "answer": "Tunneling involves creating an connection between the internal system (in-side) and external network (outside), which can be used for exfiltration of data or for command control. Examples: tunnellling with DNS over HTTPS, using the Windows Firewall to allow DNS traffic on an internal interface, and creating a encrypted SOCS proxy between two systems that do share same network names (including firewalls). In cases these connections are intended for exfiltration of data or command and control. Common tools: DNS tunneling with the Netet Tunnel Tool, SOCSKTnel, and RTR."
+  },
+  {
+    "question": "What is Kerberoasting and how do I detect it?",
+    "keywords": [
+      "kerberoast",
+      "kerberos",
+      "tgs"
+    ],
+    "answer": "Kerberos (Kkrp1) authentication is vulnerable to KBPRN-NTLM attacks if the user password expires between attempts for a kbtrnvgt.dll file, which can be forged by an attacker using network sniffing or offline has cracking techniques. By setting KBTRTRLGS_SREUTN (104) in the Registry and configuring KBPMNINO_HQMZ_NOPRSP=, you can detect Kerberoasting attacks."
+  },
+  {
+    "question": "What is a buffer overflow attack?",
+    "keywords": [
+      "buffer",
+      "overflow"
+    ],
+    "answer": "A Buffer Overflow attack occurs when an attacker sends more data to a system (like a botnet), over the memory buffer of a application, or other network connection than it has designed to hold. The attacker then executes malicious code in the context of the target process (e.g., the IP address of the victim). A example: an attacker sends more data to read a file outside the buffer allocated for another data, overwriting adjacent memory with new instructions. In case Microsoft Windows 8 and Server 2013, when user-provided data is written into a allocated block of memory in certain ways, as part to the Address Layer (AL) process, it may lead to buffer overflow."
+  },
+  {
+    "question": "What is a DDoS attack and how do I mitigate it?",
+    "keywords": [
+      "ddos",
+      "denial of service",
+      "dos attack"
+    ],
+    "answer": "Distrib Den than the typical volumetric attack by flooding a server with excessive traffic requests (a known flood). The attacker's goal is to cause serverime, service unavability, or loss of availability. DDoS mitigation can be in form: filtering from source addresses associated with the malicious traffic, rate limiting on incoming traffic, and employing cloud-based services for load balancing (an more approach-optized option). Common techniques: blackbox blacklist, scrubbingies, anyi mitigation."
+  },
+  {
+    "question": "What is social engineering?",
+    "keywords": [
+      "social engineering",
+      "pretexting"
+    ],
+    "answer": "Social engineering manipulates people into giving up confidential information or performing actions that compromisesecurity. Common techniques: 1) baiting (creativing a legitimate site with tempting links), 2) pretexting (pronding something for personal gain), and3 3"
+  },
+  {
+    "question": "What is network segmentation and why does it matter?",
+    "keywords": [
+      "segmentation",
+      "segment",
+      "vlan"
+    ],
+    "answer": "Network segmentation creates separate subnets within the internal environment into a isolated network (net) with specific permissions and controls \u2014 making an'seateral spread of threats more difficult. The impact is limited to one IP or range addresses, which limits lateral movement from compromised systems. In case if part your network gets infected, the attacker can\u2019t move later throughout the environment once they have control it. This makes segmentation a practical security practice for containing threats across an network."
+  },
+  {
+    "question": "What is a SIEM and how is it used in a SOC?",
+    "keywords": [
+      "siem",
+      "splunk",
+      "log management"
+    ],
+    "answer": "A Information Security System (IS) collects log events from all sources within an\u2019s network/cloud environment\u2019. Examples: IDSI (Inertion of Payload into Log Event), SIEM (Security and Management Systems), Endpoint Detection ResponseED, EDR (Extended Threat Detection). SOC uses a combination of logs from various components to identify malicious activity. Examples: Sysmon for Windows logging network traffic through Eventer via TCP/UDP connections; SIEM tools such Splunk and Sentel; EDR solutions (expoint, endpoint & email), endpoint detection response (EDR) and threat intelligence feeds."
+  },
+  {
+    "question": "What is EDR and how does it differ from antivirus?",
+    "keywords": [
+      "edr",
+      "endpoint detection",
+      "antivirus"
+    ],
+    "answer": "Endpoint Detection and Response (EDR) continuously monitors endpoints for malicious activity using behavioral analysis, threat intelligence, and machine learning to detect threats like ransomware, fileless malware, and advancedentisti. EDR provides continuous visibility of all events on a endpoint, including registry changes, network connections, processutions, processes running in memory (PPE), or user activity. The data collected is used to identify unknown threats and patterns of behavior that indicate an breach \u2014 preventing damage before occurs. EDR can: detect fileless malware, respond automatically contain containment, investigate root cause, rollback changes, and conduct forensic investigation without signature or behavioral signatures."
+  },
+  {
+    "question": "What is vulnerability scanning?",
+    "keywords": [
+      "vulnerability",
+      "scanning",
+      "scanner",
+      "nessus"
+    ],
+    "answer": "Vulnerability scans are automated tests that identify vulnerabilities in systems or applications, but not providing technical recommendations to improve security. Types: network scan (NAP), application scan (AAST) and host port detection (HPD). Common languages: OWASP VAS Scan (Vulnerability Assessment Tool), CSSF/CANSM73 (Comiance Vulneret Scans). Prereites: $05, creditcard for2"
+  },
+  {
+    "question": "Why is patch management important?",
+    "keywords": [
+      "patch",
+      "patching",
+      "updates"
+    ],
+    "answer": "Patch Management ensures:1) all vulnerabilities identified in the scan report \u2014 they are fixed before can be exploited by attackers;2) that new patches don't introduce issues or performanceradats to system data and systems;3) that affected endusers do not receive uneded updates. Effective patch management:1"
+  },
+  {
+    "question": "What is penetration testing?",
+    "keywords": [
+      "penetration",
+      "pentest",
+      "pen test"
+    ],
+    "answer": "Penration testing is simulated attacks that mimulate the tact employed by hackers to identify weaknesses in systems networks applications/sices and physical controls. Defensive techniques include manual pentest or pentest, network sniffing, port monitoring, and ARP spoofing. The goal is to find gaps in the defenses that an attacker could gain access to and circumvent them. Penration testing can be externally (inhouse) internally (employee), internal (employees) or hybrid-off (employors with roles with sensitive data)."
+  },
+  {
+    "question": "What is threat hunting?",
+    "keywords": [
+      "threat hunting",
+      "hunting",
+      "hunt"
+    ],
+    "answer": "Threat hunting is proactive searching for threats that evaded automated analysis or missed behavioral patterns through use of expert automation. Process: 1) Define objectives \u2014 determine what you're protecting (eg., sensitive data, critical infrastructure). 2) Assess risk \u2014 identify threats based on their likelihood and impact. 3) Search indicators \u2014 for the time, where, how. 4) Discover unknown threats \u2014 search threat databases to find evidence of attacks."
+  },
+  {
+    "question": "What is malware analysis?",
+    "keywords": [
+      "malware analysis",
+      "malware",
+      "reverse engineering"
+    ],
+    "answer": "Malware is generic of malicious code or scripts that are used to breach systems and extract information. Examples: backdoors (backdoor shells), worans (Watchog woriceato), ad horse-palls (aditor adialata). Process: 1) identify threats \u2014 common malware vectors, vulnerabilities weaknesses 2) determine scope (domain/network), 3) analyze the threat using signaturebased detection, and44"
+  }
+]
