@@ -2,10 +2,11 @@
 
 Pretraining runs on a RunPod **A40 48GB (on-demand)**. Everything below is run
 either **(L)** locally in Windows PowerShell on the Legion, or **(P)** on the pod
-over SSH. The GitHub commit happens **after** training (with results in the README).
+over SSH.
 
-The 4 new/changed files not yet on GitHub (copied to the pod via scp):
-`configs/model_1b.yaml`, `training/train_1b.sh`, `training/pretrain.py`, `scripts/check_data_mix.py`
+All 1B scripts are committed to GitHub (`main`), so the pod gets everything with a
+single `git clone` — no scp needed. A **second** commit updates the README with the
+1B results after training and verification.
 
 ---
 
@@ -32,7 +33,7 @@ Have an HF token ready (Settings → Access Tokens, `read` scope): `hf_xxx`.
 - Enable **SSH** (needed for scp). After it starts, open **Connect → "SSH over
   exposed TCP"** — it shows `ssh root@<POD_IP> -p <PORT>`. Note the IP and PORT.
 
-## 3. Connect and get the code onto the pod
+## 3. Connect and clone
 
 Connect (L):
 ```powershell
@@ -40,21 +41,11 @@ $key = "$env:USERPROFILE\.ssh\id_ed25519"
 ssh root@<POD_IP> -p <PORT> -i $key
 ```
 
-On the pod (P), clone the base repo (and make sure `scripts/` exists for the copy):
+On the pod (P) — a single clone pulls everything (train_1b.sh, model_1b.yaml,
+check_data_mix.py, and the fixed pretrain.py are all on `main`):
 ```bash
 cd /workspace && git clone https://github.com/Omkarth/CyberLLM.git cyberllm
-mkdir -p /workspace/cyberllm/scripts
-```
-
-Back on the Legion, in a **second** PowerShell window (L), copy the 4 files
-(run from inside `C:\cyberllm` so scp doesn't choke on the `C:` drive colon):
-```powershell
-cd C:\cyberllm
-$key = "$env:USERPROFILE\.ssh\id_ed25519"
-scp -P <PORT> -i $key configs/model_1b.yaml     root@<POD_IP>:/workspace/cyberllm/configs/
-scp -P <PORT> -i $key training/train_1b.sh      root@<POD_IP>:/workspace/cyberllm/training/
-scp -P <PORT> -i $key training/pretrain.py      root@<POD_IP>:/workspace/cyberllm/training/
-scp -P <PORT> -i $key scripts/check_data_mix.py root@<POD_IP>:/workspace/cyberllm/scripts/
+cd cyberllm
 ```
 
 ## 4. Run inside tmux (P)
