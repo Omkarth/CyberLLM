@@ -154,7 +154,7 @@ def train(
     print(f"\n  Device:     {device}")
     if device == "cuda":
         print(f"  GPU:        {torch.cuda.get_device_name()}")
-        print(f"  GPU Memory: {torch.cuda.get_device_properties(0).total_mem / 1e9:.1f} GB")
+        print(f"  GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
 
     use_amp = device == "cuda"  # AMP only on CUDA (not MPS)
     dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
@@ -403,8 +403,11 @@ def train(
 # ============================================================================
 # Local Test Mode
 # ============================================================================
-def test_local():
-    """Quick local test — tiny model, few steps, verify pipeline works."""
+def test_local(model_config=None):
+    """Quick local test — few steps on synthetic data, verify the pipeline works.
+
+    Pass a real config (e.g. configs/model_1b.yaml) to smoke-test that model.
+    """
     print("╔════════════════════════════════════════════════════════════╗")
     print("║        CyberLLM — Local Training Test                    ║")
     print("╚════════════════════════════════════════════════════════════╝")
@@ -416,16 +419,17 @@ def test_local():
         device = "cuda"
     print(f"\n  Device: {device}")
 
-    # Tiny config
-    model_config = ModelConfig.tiny()
+    # Model config: provided (e.g. 1B) or fall back to tiny
+    if model_config is None:
+        model_config = ModelConfig.tiny()
     train_config = TrainingConfig()
     train_config.learning_rate = 1e-3
     train_config.warmup_steps = 5
-    train_config.micro_batch_size = 2
-    train_config.gradient_accumulation_steps = 2
+    train_config.micro_batch_size = 1              # batch 1 keeps big models within VRAM
+    train_config.gradient_accumulation_steps = 1
     train_config.sequence_length = 128
     train_config.log_interval_steps = 5
-    train_config.save_interval_steps = 50
+    train_config.save_interval_steps = 100         # > 30 steps: skip heavy mid-run saves
 
     # Check for real shards
     shard_dir = PROJECT_ROOT / "data" / "processed" / "shards"
@@ -435,7 +439,9 @@ def test_local():
         test_shard_dir = PROJECT_ROOT / "data" / "processed" / "test_shards"
         test_shard_dir.mkdir(parents=True, exist_ok=True)
 
-        tokens = np.random.randint(0, model_config.vocab_size, size=100_000, dtype=np.uint16)
+        # Repeating pattern (period 100) so next-token loss actually drops
+        cycle = np.arange(0, 100, dtype=np.uint16)
+        tokens = np.tile(cycle, 1300)  # 130,000 tokens
         np.save(test_shard_dir / "shard_0000.npy", tokens)
 
         metadata = {"total_tokens": len(tokens), "vocab_size": model_config.vocab_size,
@@ -448,7 +454,7 @@ def test_local():
     # Override total tokens for quick test
     train_config.total_tokens = train_config.tokens_per_step * 30  # 30 steps
 
-    print(f"  Model: {model_config.name} ({ModelConfig.tiny().estimate_params()['total_millions']:.1f}M)")
+    print(f"  Model: {model_config.name} ({model_config.estimate_params()['total_millions']:.1f}M)")
     print(f"  Steps: {train_config.total_steps}")
     print(f"  Shard dir: {shard_dir}")
 
@@ -493,7 +499,8 @@ def main():
     args = parser.parse_args()
 
     if args.test_local:
-        test_local()
+        cfg = ModelConfig.from_yaml(args.config) if args.config else None
+        test_local(cfg)
         return
 
     if not args.config:

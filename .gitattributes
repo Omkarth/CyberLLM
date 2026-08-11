@@ -1,0 +1,2 @@
+# Ensure shell scripts always check out with LF so they run on Linux (RunPod).
+*.sh text eol=lf
