@@ -72,7 +72,7 @@ def load_model(model_path, config_path, tokenizer_path):
     print(f"  Model: {sum(p.numel() for p in model.parameters())/1e6:.1f}M params ✅")
 
 
-def generate(prompt, system_prompt=None, max_tokens=300, temperature=0.7,
+def generate(prompt, system_prompt=None, max_tokens=300, temperature=0.5,
              top_k=40, top_p=0.9, rep_penalty=1.3):
     sys_p = system_prompt or SYSTEM_PROMPT
     tokens = [token_map["<|system|>"]] + sp.encode(sys_p) + [token_map["<|end|>"]]
@@ -106,7 +106,8 @@ def generate(prompt, system_prompt=None, max_tokens=300, temperature=0.7,
             generated.append(nt)
 
     new_tokens = [t for t in generated[len(tokens):] if t not in special_ids]
-    return sp.decode(new_tokens).strip()
+    # Render any residual (double-)escaped "\n" text as real newlines.
+    return sp.decode(new_tokens).replace("\\\\n", "\n").replace("\\n", "\n").strip()
 
 
 # ─── Routes ──────────────────────────────────────────────────────────────────
@@ -136,7 +137,7 @@ def analyze():
            "actionable threat assessments. Be concise and technical.")
     if not model: return jsonify({"error": "Model not loaded"})
     start = time.time()
-    r = generate(prompt, system_prompt=sys, max_tokens=400, temperature=0.6)
+    r = generate(prompt, system_prompt=sys, max_tokens=400, temperature=0.5)
     return jsonify({"analysis": r, "time": round(time.time() - start, 2)})
 
 
@@ -152,7 +153,7 @@ def playbook():
            "incident response playbooks with specific, actionable steps.")
     if not model: return jsonify({"error": "Model not loaded"})
     start = time.time()
-    r = generate(prompt, system_prompt=sys, max_tokens=400, temperature=0.6)
+    r = generate(prompt, system_prompt=sys, max_tokens=400, temperature=0.5)
     return jsonify({"playbook": r, "time": round(time.time() - start, 2)})
 
 
@@ -169,7 +170,7 @@ def alert_chat():
            "questions about the current alert. Be specific and actionable.")
     if not model: return jsonify({"error": "Model not loaded"})
     start = time.time()
-    r = generate(prompt, system_prompt=sys, max_tokens=300, temperature=0.7)
+    r = generate(prompt, system_prompt=sys, max_tokens=300, temperature=0.5)
     return jsonify({"response": r, "time": round(time.time() - start, 2)})
 
 

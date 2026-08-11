@@ -12,6 +12,10 @@ data/processed/
 *.bin
 *.safetensors
 
+# Large SFT datasets — regenerate with training/build_sft_data_v4.py (>100MB, GitHub limit)
+data/sft/cybersec_sft_v4.jsonl
+data/sft/cybersec_sft_v5.jsonl
+
 # Model checkpoints
 checkpoints/
 *.pt
@@ -25,6 +29,7 @@ tokenizer/*.vocab
 # IDE
 .vscode/
 .idea/
+.vs/
 *.swp
 
 # OS

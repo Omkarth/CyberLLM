@@ -175,6 +175,9 @@ def generate_response(
     new_tokens = [t for t in new_tokens if t not in special_ids]
     
     response = sp.decode(new_tokens)
+    # Older SFT data stored newlines as (double-)escaped "\n" text; render any
+    # residual escapes as real newlines so output formats correctly.
+    response = response.replace("\\\\n", "\n").replace("\\n", "\n")
     return response.strip()
 
 
@@ -322,7 +325,7 @@ def main():
                        help="Path to model weights")
     parser.add_argument("--config", type=str, default="configs/model_350m.yaml")
     parser.add_argument("--tokenizer", type=str, default="tokenizer/cybersec_tokenizer.model")
-    parser.add_argument("--temperature", type=float, default=0.7)
+    parser.add_argument("--temperature", type=float, default=0.5)
     parser.add_argument("--max-tokens", type=int, default=512)
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--question", type=str, default=None,

@@ -30,8 +30,12 @@ import argparse
 import json
 import math
 import os
+
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import List, Tuple
 
@@ -157,7 +161,7 @@ class SFTDataset(Dataset):
         self.examples = []
 
         print(f"  Loading SFT data from {data_path}...")
-        with open(data_path) as f:
+        with open(data_path, encoding="utf-8-sig") as f:
             for line in f:
                 record = json.loads(line)
                 text = record["text"]
@@ -246,6 +250,12 @@ def train_sft(
         else:
             device = "cpu"
     print(f"\n  Device: {device}")
+
+    # BF16 mixed precision on CUDA (config requests bf16); no-op elsewhere.
+    def autocast_ctx():
+        if device == "cuda":
+            return torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        return nullcontext()
 
     # Load tokenizer
     sp, token_map = setup_tokenizer(tokenizer_path)
@@ -336,7 +346,8 @@ def train_sft(
             input_ids = batch["input_ids"].to(device)
             labels = batch["labels"].to(device)
 
-            logits, loss = model(input_ids, labels=labels)
+            with autocast_ctx():
+                logits, loss = model(input_ids, labels=labels)
             loss = loss / grad_accum
             loss.backward()
 
@@ -394,7 +405,8 @@ def train_sft(
             for batch in val_loader:
                 input_ids = batch["input_ids"].to(device)
                 labels = batch["labels"].to(device)
-                _, loss = model(input_ids, labels=labels)
+                with autocast_ctx():
+                    _, loss = model(input_ids, labels=labels)
                 val_loss += loss.item()
                 val_batches += 1
 
