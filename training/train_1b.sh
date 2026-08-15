@@ -169,6 +169,15 @@ if [ "$TRAIN_ONLY" = false ]; then
     fi
     log "Code slice: $(du -sh "$CODE_OUT" 2>/dev/null | cut -f1)"
 
+    # ── DE-STAGE before measuring: staging (below) copies sources into the
+    #    paths 02 reads (fineweb/, hf_security/, ...). Those bridge copies
+    #    persist across reruns and double-count in check_data_mix — Primus
+    #    shows up as BOTH security (primus_fineweb/) and general (fineweb/),
+    #    inverting the verdict. Remove them; staging recreates them post-gate. ──
+    rm -f "$RAW/fineweb/fineweb_edu.txt" "$RAW/hf_security/security_extra.txt" \
+          "$RAW/cwe/cwe_descriptions.txt" "$RAW/synthetic_security/security_corpus.txt" \
+          "$RAW/tool_docs/security_tools.txt"
+
     # ── Verify the mix on RAW data, BEFORE staging (staging moves Primus into
     #    fineweb/, which check_data_mix would then misclassify as general). ──
     if [ "$DOWNLOAD_ONLY" = true ]; then
@@ -191,7 +200,8 @@ if [ "$TRAIN_ONLY" = false ]; then
     log "=== Staging downloaded sources into 02_clean_filter's expected paths ==="
     mkdir -p "$RAW/fineweb" "$RAW/hf_security"
     # Primus-FineWeb -> general/fineweb ingestion (bulk cyber-web corpus)
-    [ -f "$RAW/primus_fineweb/primus_fineweb.txt" ] && cat "$RAW/primus_fineweb/primus_fineweb.txt" >> "$RAW/fineweb/fineweb_edu.txt" && log "  staged primus_fineweb -> fineweb_edu.txt"
+    # Truncating `>` (not `>>`): appending would duplicate Primus on reruns.
+    [ -f "$RAW/primus_fineweb/primus_fineweb.txt" ] && cat "$RAW/primus_fineweb/primus_fineweb.txt" > "$RAW/fineweb/fineweb_edu.txt" && log "  staged primus_fineweb -> fineweb_edu.txt"
     # Primus-Seed + StackExchange + ArXiv + GitHub + NIST -> security_extra.txt
     : > "$RAW/hf_security/security_extra.txt"
     for src in "$RAW/primus_seed/primus_seed.txt" $RAW/stackexchange/*.txt "$RAW/arxiv/cs_cr_abstracts.txt" "$RAW/github_security/github_docs.txt" "$RAW/nist/nist_sp800.txt"; do
