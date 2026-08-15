@@ -583,8 +583,10 @@ def run_pipeline(skip_dedup: bool = False, security_oversample: int = 1):
         if source not in output_files:
             output_files[source] = open(CLEAN_DIR / f"{source}.txt", "w")
 
-        # Oversample security data for better ratio
-        repeats = security_oversample if source != "general" else 1
+        # Oversample security data for better ratio. Code is NOT security:
+        # it already tokenizes ~2.5x denser than the bytes/4 estimate, and
+        # doubling it pushed the mix to 21.6% code / starved security.
+        repeats = security_oversample if source not in ("general", "code") else 1
         for _ in range(repeats):
             output_files[source].write(text + "\n\n")
         stats["kept"] += 1
