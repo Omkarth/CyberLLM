@@ -128,9 +128,14 @@ if [ "$TRAIN_ONLY" = false ]; then
         head -c 6000000000 "$GEN" > "$GEN.tmp" && mv "$GEN.tmp" "$GEN"
     fi
 
-    log "=== PHASE 2b: Download security-relevant code (~500M target) ==="
+    log "=== PHASE 2b: Download security-relevant code (~470M tokens target) ==="
     CODE_OUT="$RAW/code/security_code.txt"
-    mkdir -p "$RAW/code"; : > "$CODE_OUT"
+    mkdir -p "$RAW/code"
+    # Skip if a previous run already filled the slice (repos + HF supplement).
+    if [ -f "$CODE_OUT" ] && [ "$(stat -c%s "$CODE_OUT")" -gt 1500000000 ]; then
+        log "Code slice already filled ($(du -sh "$CODE_OUT" | cut -f1)) — skipping PHASE 2b"
+    else
+    : > "$CODE_OUT"
     CODE_TMP="$RAW/code/_clones"; mkdir -p "$CODE_TMP"
     CODE_REPOS=(
         "https://github.com/SigmaHQ/sigma"                    # Sigma detection rules
@@ -154,6 +159,14 @@ if [ "$TRAIN_ONLY" = false ]; then
         fi
     done
     rm -rf "$CODE_TMP"
+    log "Code from security repos: $(du -sh "$CODE_OUT" 2>/dev/null | cut -f1)"
+    # Repo clones alone give ~60MB (~15M tokens) — nowhere near the 10% slice.
+    # Top up to ~1.9GB (~475M tokens) with real code streamed from HF
+    # (starcoderdata if its gate is accepted, else codeparrot-clean, ungated).
+    log "Topping up code slice from HuggingFace..."
+    python scripts/06_code_supplement.py --target-mb 1900 2>&1 | tee -a "$LOG_DIR/data_download.log" \
+        || log "WARN: code supplement fell short — the mix gate below will catch it"
+    fi
     log "Code slice: $(du -sh "$CODE_OUT" 2>/dev/null | cut -f1)"
 
     # ── Verify the mix on RAW data, BEFORE staging (staging moves Primus into
