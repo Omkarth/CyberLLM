@@ -243,9 +243,11 @@ class GQAttention(nn.Module):
                 q, k, v, attn_mask=mask, dropout_p=self.attn_dropout.p if self.training else 0.0
             )
         else:
-            # Use is_causal=True for automatic causal masking (more efficient)
+            # Causal mask whenever several positions are processed at once (training
+            # or the KV-cache prefill, which always starts from an empty cache).
+            # A single decoding step attends to the whole cache, so needs no mask.
             attn_out = F.scaled_dot_product_attention(
-                q, k, v, is_causal=(kv_cache is None), dropout_p=self.attn_dropout.p if self.training else 0.0
+                q, k, v, is_causal=(T > 1), dropout_p=self.attn_dropout.p if self.training else 0.0
             )
 
         # Reshape: (B, n_heads, T, head_dim) -> (B, T, hidden_size)
