@@ -31,6 +31,7 @@ import torch
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -173,7 +174,7 @@ async def chat(request: Request):
         return _not_ready()
     start = time.time()
     max_tokens = min(int(body.get("max_tokens", 200)), 300)
-    r = generate(msg, max_tokens=max_tokens)
+    r = await run_in_threadpool(generate, msg, max_tokens=max_tokens)
     return {"response": r, "time": round(time.time() - start, 2)}
 
 
@@ -194,7 +195,7 @@ async def analyze(request: Request):
     if model is None:
         return _not_ready()
     start = time.time()
-    r = generate(prompt, system_prompt=sys_p, max_tokens=300, temperature=0.6)
+    r = await run_in_threadpool(generate, prompt, system_prompt=sys_p, max_tokens=300, temperature=0.6)
     return {"analysis": r, "time": round(time.time() - start, 2)}
 
 
@@ -212,7 +213,7 @@ async def playbook(request: Request):
     if model is None:
         return _not_ready()
     start = time.time()
-    r = generate(prompt, system_prompt=sys_p, max_tokens=300, temperature=0.6)
+    r = await run_in_threadpool(generate, prompt, system_prompt=sys_p, max_tokens=300, temperature=0.6)
     return {"playbook": r, "time": round(time.time() - start, 2)}
 
 
@@ -231,7 +232,7 @@ async def alert_chat(request: Request):
     if model is None:
         return _not_ready()
     start = time.time()
-    r = generate(prompt, system_prompt=sys_p, max_tokens=250, temperature=0.7)
+    r = await run_in_threadpool(generate, prompt, system_prompt=sys_p, max_tokens=250, temperature=0.7)
     return {"response": r, "time": round(time.time() - start, 2)}
 
 
@@ -255,7 +256,7 @@ a{{color:#00cc6a}}</style></head>
 <body><div style="text-align:center"><h1>CyberLLM API {state}</h1>
 <p>{params}M parameters on CPU (fp32) — trained from scratch</p>
 <p style="margin-top:16px"><code>POST /api/chat</code> · <code>POST /api/analyze</code> · <code>POST /api/playbook</code> · <code>POST /api/alert-chat</code></p>
-<p style="margin-top:12px"><a href="https://cyberllm-soc.vercel.app">Open the SOC Dashboard →</a></p></div></body></html>"""
+<p style="margin-top:12px"><a href="https://www.omkarthombre.com/cyberllm/">Open the SOC Dashboard →</a></p></div></body></html>"""
 
 
 threading.Thread(target=load_model, daemon=True).start()

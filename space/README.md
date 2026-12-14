@@ -17,7 +17,7 @@ Live inference backend for [CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM
 SwiGLU, RoPE, RMSNorm) and trained on cybersecurity corpora with a custom 32K SentencePiece
 tokenizer.
 
-Serves the [SOC Analyst Dashboard](https://cyberllm-soc.vercel.app) — a React app for alert
+Serves the [SOC Analyst Dashboard](https://www.omkarthombre.com/cyberllm/) — a React app for alert
 triage, MITRE ATT&CK mapping, and incident-response playbook generation.
 
 **Endpoints:** `POST /api/chat` · `POST /api/analyze` · `POST /api/playbook` · `POST /api/alert-chat` · `GET /api/health`
