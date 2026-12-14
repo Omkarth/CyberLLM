@@ -4,6 +4,8 @@
 
 No fine-tuning of existing models. Custom tokenizer, custom transformer architecture, custom data pipeline, pretrained on 5 billion tokens of cybersecurity data.
 
+**Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 350M model (CPU inference, so replies take 30–60 s).
+
 <p align="center">
   <img src="assets/cyberllm-demo.png" alt="CyberLLM Demo" width="700">
 </p>
@@ -246,7 +248,7 @@ SFT       1.28    After instruction tuning
 
 **Omkar Thombre**  
 Master of Computer Science, University of Adelaide  
-[Portfolio](https://omkar-portfolio-alpha.vercel.app/) · [LinkedIn](https://linkedin.com/in/omkar-thombre-7a90a6262/) · [GitHub](https://github.com/Omkarth)
+[Portfolio](https://www.omkarthombre.com/) · [LinkedIn](https://linkedin.com/in/omkar-thombre-7a90a6262/) · [GitHub](https://github.com/Omkarth)
 
 ## License
 
