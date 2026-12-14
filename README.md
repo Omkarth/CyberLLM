@@ -4,7 +4,7 @@
 
 No fine-tuning of existing models. Custom tokenizer, custom transformer architecture, custom data pipeline, pretrained on 5 billion tokens of cybersecurity data.
 
-**Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 350M model (CPU inference, so replies take 30–60 s).
+**Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 1.13B model ([CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B)) on CPU, so replies take about 15–25 s. Live answers are experimental and can include made-up details.
 
 <p align="center">
   <img src="assets/cyberllm-demo.png" alt="CyberLLM Demo" width="700">

@@ -2,7 +2,8 @@
 """
 CyberLLM — Inference API (HuggingFace Space)
 
-FastAPI backend serving the 350M CyberLLM model on CPU (fp32).
+FastAPI backend serving CyberLLM on CPU (fp32): the 1.13B model in production,
+chosen with the Space variables below (the code default is the 350M).
 Mirrors the local Flask API (web/app.py) so the SOC dashboard works
 against either backend unchanged.
 
