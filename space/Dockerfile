@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=user model/ model/
-COPY --chown=user app.py .
+COPY --chown=user app.py *.json ./
 
 USER user
 ENV HF_HOME=/tmp/hf

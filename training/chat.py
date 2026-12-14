@@ -20,6 +20,8 @@ Usage:
 """
 
 import argparse
+import hashlib
+import json
 import sys
 import time
 from pathlib import Path
@@ -39,6 +41,29 @@ SYSTEM_PROMPT = (
     "architecture. You provide accurate, actionable security guidance focused on "
     "defensive security. You do not provide working exploit code or offensive tools."
 )
+
+
+# Token IDs that (almost) never occur in the pretraining shards. Their tied
+# embeddings are barely trained and produce junk pieces ("gether", "foc"), so
+# they are blocked at sampling time. Generate the file with
+# scripts/count_token_ids.py; without it nothing is blocked. Set
+# training.chat.BANNED_IDS = [] to switch blocking off (e.g. for evaluation).
+BAN_FILE = PROJECT_ROOT / "tokenizer" / "unseen_token_ids.json"
+
+
+def load_banned_ids(path=BAN_FILE, tokenizer_path=PROJECT_ROOT / "tokenizer" / "cybersec_tokenizer.model") -> list:
+    path = Path(path)
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text())
+    tok = Path(tokenizer_path)
+    if tok.exists() and data.get("tokenizer_sha256") not in (None, hashlib.sha256(tok.read_bytes()).hexdigest()):
+        print(f"  ⚠ {path.name} was made for a different tokeniser; not blocking any IDs")
+        return []
+    return list(data.get("banned_ids", []))
+
+
+BANNED_IDS = load_banned_ids()
 
 
 def setup_tokenizer(tokenizer_path: str):
@@ -107,6 +132,7 @@ def generate_response(
     top_p: float = 0.9,
     repetition_penalty: float = 1.3,
     device: str = "cpu",
+    banned_ids: list = None,
 ) -> str:
     """Generate a response using custom sampling loop.
     
@@ -119,6 +145,8 @@ def generate_response(
     end_id = token_map["<|end|>"]
     eos_id = sp.eos_id()
     special_ids = set(token_map.values())
+    banned = BANNED_IDS if banned_ids is None else banned_ids
+    banned_t = torch.tensor(banned, dtype=torch.long, device=device) if banned else None
     
     for _ in range(max_new_tokens):
         # Keep within context window
@@ -128,6 +156,8 @@ def generate_response(
             logits, _ = model(input_ids)
         
         next_logits = logits[0, -1].float()
+        if banned_t is not None:
+            next_logits[banned_t] = float('-inf')
         
         # Repetition penalty — penalize tokens seen in recent context
         if repetition_penalty != 1.0:
@@ -330,8 +360,15 @@ def main():
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--question", type=str, default=None,
                        help="Single question (non-interactive mode)")
+    parser.add_argument("--no-ban", action="store_true",
+                       help="Don't block never-seen token IDs (tokenizer/unseen_token_ids.json)")
 
     args = parser.parse_args()
+    global BANNED_IDS
+    if args.no_ban:
+        BANNED_IDS = []
+    elif BANNED_IDS:
+        print(f"  Blocking {len(BANNED_IDS):,} never-seen token IDs ({BAN_FILE.name})")
 
     # Check model exists
     if not Path(args.model).exists():
