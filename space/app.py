@@ -21,6 +21,7 @@ This model is a research/educational project for defensive security
 (SOC triage assistance); it is not a substitute for professional IR.
 """
 
+import json
 import os
 import sys
 import threading
@@ -63,6 +64,12 @@ sp = None
 token_map = None
 load_error = None
 model_lock = threading.Lock()
+
+# Token IDs that never occur in the pretraining shards (scripts/count_token_ids.py
+# in the main repo). Their embeddings are untrained and produce junk pieces, so
+# they are blocked at sampling time. Without the file nothing is blocked.
+BAN_FILE = Path(__file__).parent / "unseen_token_ids.json"
+BANNED_IDS = json.loads(BAN_FILE.read_text()).get("banned_ids", []) if BAN_FILE.exists() else []
 
 
 def _resolve_files() -> dict:
@@ -110,7 +117,7 @@ def load_model() -> None:
 
         sp, token_map, model = sp_local, tm, m
         print(f"Model loaded: {sum(p.numel() for p in m.parameters())/1e6:.1f}M params, "
-              f"{NUM_THREADS} threads", flush=True)
+              f"{NUM_THREADS} threads, {len(BANNED_IDS)} blocked token IDs", flush=True)
     except Exception as e:  # surface via /api/health instead of dying silently
         load_error = f"{type(e).__name__}: {e}"
         print(f"Model load FAILED: {load_error}", flush=True)
@@ -141,10 +148,13 @@ def generate(prompt: str, system_prompt: str | None = None, max_tokens: int = 20
                           model.config.head_dim, torch.device("cpu"), torch.float32)
                   for _ in range(model.config.num_layers)]
         logits, _ = model(torch.tensor([tokens], dtype=torch.long), kv_caches=caches)
+        banned = torch.tensor(BANNED_IDS, dtype=torch.long) if BANNED_IDS else None
         for _ in range(max_tokens):
             if time.time() > deadline:
                 break
             nl = logits[0, -1].float().clone()
+            if banned is not None:
+                nl[banned] = float("-inf")
             if rep_penalty != 1.0:
                 for tid in set(generated[-50:]):
                     if nl[tid] > 0: nl[tid] /= rep_penalty
