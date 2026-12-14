@@ -36,6 +36,7 @@ from starlette.concurrency import run_in_threadpool
 sys.path.insert(0, str(Path(__file__).parent))
 
 from model.config import ModelConfig
+from model.layers import KVCache
 from model.transformer import CyberLLM
 
 MODEL_REPO = "Omk07/CyberLLM-350M"
@@ -118,25 +119,32 @@ def load_model() -> None:
 def generate(prompt: str, system_prompt: str | None = None, max_tokens: int = 200,
              temperature: float = 0.7, top_k: int = 40, top_p: float = 0.9,
              rep_penalty: float = 1.3) -> str:
-    """Custom sampling loop (identical to web/app.py), plus a wall-clock
-    budget so slow CPU generation never exceeds the request timeout."""
+    """Custom sampling loop (same sampling as web/app.py) using the model's
+    KV cache, plus a wall-clock budget so slow CPU generation never exceeds
+    the request timeout."""
     sys_p = system_prompt or SYSTEM_PROMPT
     tokens = [token_map["<|system|>"]] + sp.encode(sys_p) + [token_map["<|end|>"]]
     tokens += [token_map["<|user|>"]] + sp.encode(prompt) + [token_map["<|end|>"]]
     tokens += [token_map["<|assistant|>"]]
-    generated = list(tokens)
     end_id, eos_id = token_map["<|end|>"], sp.eos_id()
     special_ids = set(token_map.values())
     deadline = time.time() + TIME_BUDGET_S
 
-    with model_lock:
+    max_ctx = min(2048, model.config.max_position_embeddings)
+    tokens = tokens[-(max_ctx - max_tokens):]
+    generated = list(tokens)
+
+    with model_lock, torch.inference_mode():
+        # KV cache: the prompt is processed once, then each step feeds only
+        # the newest token instead of re-running the whole sequence.
+        caches = [KVCache(1, len(tokens) + max_tokens, model.config.num_kv_heads,
+                          model.config.head_dim, torch.device("cpu"), torch.float32)
+                  for _ in range(model.config.num_layers)]
+        logits, _ = model(torch.tensor([tokens], dtype=torch.long), kv_caches=caches)
         for _ in range(max_tokens):
             if time.time() > deadline:
                 break
-            x = torch.tensor([generated[-2048:]], dtype=torch.long)
-            with torch.no_grad():
-                logits, _ = model(x)
-            nl = logits[0, -1].float()
+            nl = logits[0, -1].float().clone()
             if rep_penalty != 1.0:
                 for tid in set(generated[-50:]):
                     if nl[tid] > 0: nl[tid] /= rep_penalty
@@ -154,9 +162,10 @@ def generate(prompt: str, system_prompt: str | None = None, max_tokens: int = 20
             if nt == end_id or nt == eos_id:
                 break
             generated.append(nt)
+            logits, _ = model(torch.tensor([[nt]], dtype=torch.long), kv_caches=caches)
 
     new_tokens = [t for t in generated[len(tokens):] if t not in special_ids]
-    return sp.decode(new_tokens).strip()
+    return sp.decode(new_tokens).strip().lstrip(":-– ").strip()
 
 
 def _not_ready() -> JSONResponse:
