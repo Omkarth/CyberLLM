@@ -237,6 +237,9 @@ def train_sft(
     device: str = "auto",
     resume_from: str = None,
 ):
+    # Flush every line, so "| tee sft.log" keeps the log even if the run dies
+    # (the 1B's SFT validation loss was lost to output buffering).
+    sys.stdout.reconfigure(line_buffering=True)
     print("╔════════════════════════════════════════════════════════════╗")
     print("║        CyberLLM — Supervised Fine-Tuning (SFT)          ║")
     print("╚════════════════════════════════════════════════════════════╝")
@@ -413,11 +416,24 @@ def train_sft(
         avg_val_loss = val_loss / max(val_batches, 1)
         print(f"\n  📊 Epoch {epoch+1} | Val loss: {avg_val_loss:.4f} | Perplexity: {math.exp(min(avg_val_loss, 20)):.1f}")
 
+        # Keep the validation history on disk next to the checkpoints
+        history_path = Path(checkpoint_dir) / "val_history.json"
+        history = json.loads(history_path.read_text()) if history_path.exists() else []
+        history.append({
+            "epoch": epoch + 1, "step": global_step, "val_loss": round(avg_val_loss, 4),
+            "train_examples": train_size, "val_examples": val_size,
+            "data": str(data_path), "model": str(model_path), "lr": lr,
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
+        history_path.write_text(json.dumps(history, indent=2))
+
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
             best_path = Path(checkpoint_dir) / "best"
             best_path.mkdir(parents=True, exist_ok=True)
             torch.save(model.state_dict(), best_path / "model.pt")
+            (best_path / "meta.json").write_text(json.dumps(history[-1], indent=2))
             print(f"  ⭐ New best model saved! (val_loss={avg_val_loss:.4f})")
 
         model.train()
