@@ -143,7 +143,14 @@ hf_hub_download(repo_id='Omk07/CyberLLM-1B', filename='sft_best/model.pt', local
 "
 ```
 
-The shared tokeniser is already in the repo at `tokenizer/cybersec_tokenizer.model`.
+Both models share one tokeniser. It isn't committed to the repo, so download it too:
+
+```bash
+python -c "
+from huggingface_hub import hf_hub_download
+hf_hub_download(repo_id='Omk07/CyberLLM-350M', filename='cybersec_tokenizer.model', local_dir='tokenizer')
+"
+```
 
 ### Chat (CLI)
 ```bash
