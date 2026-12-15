@@ -204,7 +204,7 @@ input::placeholder{color:#252a38}`}</style>
       </div>
 
       {view==="chat" ? (
-      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",maxWidth:860,width:"100%",margin:"0 auto",padding:"0 20px"}}>
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",maxWidth:860,width:"100%",margin:"0 auto",padding:"0 20px",boxSizing:"border-box"}}>
         <div style={{padding:"14px 0 10px",borderBottom:"1px solid #151a28",display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
           <div>
             <div style={{fontSize:15,fontWeight:700,color:"#dde0e8"}}>Chat with CyberLLM</div>
