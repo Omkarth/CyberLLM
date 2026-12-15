@@ -4,7 +4,7 @@
 
 No fine-tuning of existing models. Custom tokeniser, custom transformer architecture and custom data pipeline. There are two models:
 
-- **[CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B):** 1.13B parameters, pretrained on about 7B tokens of mostly cybersecurity text, then instruction-tuned. This model serves the live demo.
+- **[CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B):** 1.13B parameters, pretrained on 7B tokens of mostly cybersecurity text, then instruction-tuned. This model serves the live demo.
 - **[CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM-350M):** 303M parameters, pretrained on 5B tokens, then instruction-tuned. This was the first model, and the demo's offline mode shows answers it pre-generated.
 
 **Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 1.13B model ([CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B)) on CPU, so replies take about 15–25 s. Live answers are experimental and can include made-up details.
@@ -31,15 +31,15 @@ of incoming data; least privilege database roles; and access management controls
 |---|---|---|
 | **Parameters** | 1.13B | 303.4M |
 | **Architecture** | LLaMA-3 style decoder-only transformer | LLaMA-3 style decoder-only transformer |
-| **Pretraining Tokens** | ~7B | 5B (1.5 epochs over 3.4B unique tokens) |
-| **Security Data** | Mostly cybersecurity (Primus-FineWeb and Primus-Seed plus the sources below) | 3.2B tokens (90%+ of training mix) |
-| **Final Loss** | n/a | 3.80 (pretrain) → 1.28 (SFT) |
+| **Pretraining Tokens** | 7.0B (~1.2 epochs over 6.04B unique tokens) | 5B (1.5 epochs over 3.4B unique tokens) |
+| **Training Mix** | 67% security / 23% general / 10% code | 3.2B security tokens (90%+ of mix) |
+| **Final Loss** | ≈3.5 training loss at the end of pretraining (best batch 3.29); SFT validation loss not recorded | 3.80 (pretrain) → 1.28 (SFT) |
 | **SFT Data** | 3,750 instruction pairs (`cybersec_sft_v3.jsonl`) | 3,750 instruction pairs (`cybersec_sft_v3.jsonl`) |
 | **Vocab Size** | 32,000 (shared custom SentencePiece) | 32,000 (shared custom SentencePiece) |
 | **Context Length** | 2,048 tokens (pretrained at 1,024) | 2,048 tokens |
 | **Training Hardware** | NVIDIA A40 48GB (RunPod) | NVIDIA A40 48GB (RunPod) |
-| **Training Time** | ~254 GPU-hours (pretrain) | ~85 hours (pretrain) + 10 min (SFT) |
-| **Total Cost** | n/a | ~$40 |
+| **Training Time** | 254 hours (pretrain, 35,603 steps) + 18 min (SFT) | ~85 hours (pretrain) + 10 min (SFT) |
+| **Total Cost** | ~$150 (~$117 of it pretraining compute) | ~$61 |
 
 ## Architecture
 
@@ -99,7 +99,7 @@ Collected and processed 3.4B tokens from 10+ sources for the 350M run. The 1B ru
 - RMSNorm pre-normalization
 
 ### 4. Pretraining
-- **CyberLLM-1B:** about 7B tokens at sequence length 1,024 with gradient checkpointing, about 254 GPU-hours on an A40 48GB
+- **CyberLLM-1B:** 7.0B tokens over 35,603 steps (196,608 tokens per step, sequence length 1,024) with gradient checkpointing, 254 hours on an A40 48GB at about 7,000 tokens/s
 - **CyberLLM-350M:** 5B tokens on an A40 48GB, loss 9.2 → 3.8 over 19,073 steps
 - BF16 mixed precision training
 - Cosine learning rate schedule with warmup
@@ -107,7 +107,8 @@ Collected and processed 3.4B tokens from 10+ sources for the 350M run. The 1B ru
 ### 5. Supervised Fine-Tuning (SFT)
 - 3,750 cybersecurity instruction-response pairs, used for both models
 - Topics: incident response, vulnerability analysis, threat detection, security architecture
-- 350M: 3 epochs, validation loss 1.28
+- Both: 3 epochs at learning rate 2e-5, full fine-tune (not LoRA)
+- 350M validation loss: 1.28. The 1B's SFT validation loss wasn't logged
 
 ### 6. Live Demo and Web Interfaces
 - **SOC dashboard** (`cyberllm-soc/`): a React app for alert triage, MITRE ATT&CK mapping and playbook generation, hosted on Vercel at [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/)
@@ -237,6 +238,21 @@ cyberllm/
     ├── count_token_ids.py     # Finds never-seen token IDs to block
     └── verify_environment.py
 ```
+
+## Training Loss Curve (1B)
+
+```
+Step      Training loss
+─────────────────────────────
+10        9.88
+4,000     4.31
+5,600     3.95
+15,000    ~3.6
+22,000    ~3.5–3.7
+35,603    ~3.5    Training complete (best batch 3.29)
+```
+
+These are single-batch training losses from a different data mix to the 350M's, so the two curves aren't directly comparable.
 
 ## Training Loss Curve (350M)
 
