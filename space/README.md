@@ -23,7 +23,7 @@ triage, MITRE ATT&CK mapping, and incident-response playbook generation.
 
 **Endpoints:** `POST /api/chat` · `POST /api/analyze` · `POST /api/playbook` · `POST /api/alert-chat` · `GET /api/health`
 
-Runs on the CPU tier (fp32, 2 threads) with a KV cache; responses take about 15–25 s. Generation
+Runs on the CPU tier (fp32, 2 threads) with a KV cache; responses take about 20–40 s. Generation
 uses a custom top-k/top-p/repetition-penalty sampling loop. Outputs are experimental and can include
 made-up details such as CVE or ATT&CK IDs.
 
