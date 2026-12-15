@@ -9,6 +9,9 @@ Usage:
     python scripts/compare_models.py
     python scripts/compare_models.py --limit 8
     python scripts/compare_models.py --m350 checkpoints/sft_v5/best/model.pt
+
+Generation uses chat.py's KV-cache loop. --no-cache re-runs the full sequence each
+step instead; the answers are the same for the same seed, only slower.
 """
 import os
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -77,7 +80,7 @@ def run_model(name, ckpt, cfg_path, questions, sp, token_map, args, device):
             ans = generate_response(
                 model, sp, token_map, q,
                 max_new_tokens=args.max_tokens, temperature=args.temperature, device=device,
-                repetition_penalty=args.rep_penalty,
+                repetition_penalty=args.rep_penalty, use_cache=not args.no_cache,
             )
         dt = time.time() - t0
         results.append({"answer": ans, "seconds": round(dt, 1), "words": len(ans.split())})
@@ -110,6 +113,8 @@ def main():
     ap.add_argument("--only", choices=["350m", "1b"], default=None, help="run one model only")
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions")
     ap.add_argument("--device", default=None)
+    ap.add_argument("--no-cache", action="store_true",
+                    help="re-run the full sequence each step instead of using the KV cache (slow)")
     args = ap.parse_args()
 
     device = args.device or pick_device()
@@ -121,7 +126,8 @@ def main():
     if args.limit:
         questions = questions[: args.limit]
     print(f"{len(questions)} questions, temp {args.temperature}, "
-          f"rep penalty {args.rep_penalty}, max {args.max_tokens} tokens")
+          f"rep penalty {args.rep_penalty}, max {args.max_tokens} tokens, "
+          f"KV cache {'off' if args.no_cache else 'on'}")
 
     sp, token_map = setup_tokenizer(str(PROJECT_ROOT / args.tokenizer))
     runs = []
@@ -151,7 +157,8 @@ def main():
         lines.append(f"- {label}: `{ckpt}` ({p/1e6:.0f}M params)")
     lines += [
         f"- temperature {args.temperature}, repetition penalty {args.rep_penalty}, "
-        f"max {args.max_tokens} tokens, seed {args.seed}, device {device}",
+        f"max {args.max_tokens} tokens, seed {args.seed}, device {device}, "
+        f"KV cache {'off' if args.no_cache else 'on'}",
         "",
     ]
     for i, row in enumerate(rows, 1):
