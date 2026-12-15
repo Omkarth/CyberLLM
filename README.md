@@ -7,7 +7,7 @@ No fine-tuning of existing models. Custom tokeniser, custom transformer architec
 - **[CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B):** 1.13B parameters, pretrained on 7B tokens of mostly cybersecurity text, then instruction-tuned. This model serves the live demo.
 - **[CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM-350M):** 303M parameters, pretrained on 5B tokens, then instruction-tuned. This was the first model, and the demo's offline mode shows answers it pre-generated.
 
-**Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 1.13B model ([CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B)) on CPU, so replies take about 15–25 s. Live answers are experimental and can include made-up details.
+**Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 1.13B model ([CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B)) on CPU, so replies take about 20–40 s. Live answers are experimental and can include made-up details.
 
 <p align="center">
   <img src="assets/cyberllm-demo.png" alt="CyberLLM Demo" width="700">
