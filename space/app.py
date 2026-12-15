@@ -2,7 +2,8 @@
 """
 CyberLLM — Inference API (HuggingFace Space)
 
-FastAPI backend serving the 350M CyberLLM model on CPU (fp32).
+FastAPI backend serving CyberLLM on CPU (fp32): the 1.13B model in production,
+chosen with the Space variables below (the code default is the 350M).
 Mirrors the local Flask API (web/app.py) so the SOC dashboard works
 against either backend unchanged.
 
@@ -40,7 +41,14 @@ from model.config import ModelConfig
 from model.layers import KVCache
 from model.transformer import CyberLLM
 
-MODEL_REPO = "Omk07/CyberLLM-350M"
+# Which checkpoint to serve. Defaults to the 350M; set these Space variables to
+# serve another one, e.g. the 1B:
+#   CYBERLLM_MODEL_REPO=Omk07/CyberLLM-1B  CYBERLLM_MODEL_FILE=sft_best/model.pt
+#   CYBERLLM_CONFIG=configs/model_1b.yaml   (a file in this folder)
+MODEL_REPO = os.environ.get("CYBERLLM_MODEL_REPO", "Omk07/CyberLLM-350M")
+MODEL_FILE = os.environ.get("CYBERLLM_MODEL_FILE", "model.pt")
+CONFIG_FILE = os.environ.get("CYBERLLM_CONFIG", "")
+TOKENIZER_REPO = "Omk07/CyberLLM-350M"  # both models share this tokeniser
 NUM_THREADS = int(os.environ.get("TORCH_NUM_THREADS", "2"))
 # Stop generating before the Space proxy times the request out.
 TIME_BUDGET_S = float(os.environ.get("GEN_TIME_BUDGET_S", "50"))
@@ -85,9 +93,10 @@ def _resolve_files() -> dict:
         }
     from huggingface_hub import hf_hub_download
     return {
-        "model": hf_hub_download(MODEL_REPO, "model.pt"),
-        "config": hf_hub_download(MODEL_REPO, "config.yaml"),
-        "tokenizer": hf_hub_download(MODEL_REPO, "cybersec_tokenizer.model"),
+        "model": hf_hub_download(MODEL_REPO, MODEL_FILE),
+        "config": (Path(__file__).parent / CONFIG_FILE) if CONFIG_FILE
+                  else hf_hub_download(MODEL_REPO, "config.yaml"),
+        "tokenizer": hf_hub_download(TOKENIZER_REPO, "cybersec_tokenizer.model"),
     }
 
 
@@ -112,8 +121,10 @@ def load_model() -> None:
 
         config = ModelConfig.from_yaml(str(paths["config"]))
         m = CyberLLM(config)
-        m.load_state_dict(torch.load(paths["model"], map_location="cpu", weights_only=False))
-        m.eval()
+        m.load_state_dict(torch.load(paths["model"], map_location="cpu", weights_only=False, mmap=True), assign=True)
+        if getattr(config, "tie_word_embeddings", True):
+            m.lm_head.weight = m.token_embedding.weight  # assign=True unties them
+        m.float().eval()
 
         sp, token_map, model = sp_local, tm, m
         print(f"Model loaded: {sum(p.numel() for p in m.parameters())/1e6:.1f}M params, "
@@ -260,6 +271,8 @@ async def health():
     return {
         "status": "ok" if model is not None else ("error" if load_error else "loading"),
         "model_loaded": model is not None,
+        "model": f"{MODEL_REPO}/{MODEL_FILE}",
+        "params_m": round(sum(p.numel() for p in model.parameters()) / 1e6, 1) if model is not None else None,
         "device": "cpu",
     }
 

@@ -1,0 +1,68 @@
+# ============================================================================
+# CyberLLM — 1B Parameter Configuration
+# Architecture: LLaMA-3 Style (Decoder-Only Transformer)
+# ============================================================================
+
+model:
+  name: "cyberllm-1b"
+  architecture: "llama"
+
+  vocab_size: 32000
+  hidden_size: 2048
+  num_layers: 24
+  max_position_embeddings: 2048
+
+  num_attention_heads: 32
+  num_kv_heads: 8                  # GQA ratio: 32/8 = 4
+  head_dim: 64
+
+  intermediate_size: 5504          # SwiGLU FFN dim
+  hidden_act: "silu"
+
+  norm_type: "rmsnorm"
+  rms_norm_eps: 1.0e-5
+
+  position_encoding: "rope"
+  rope_theta: 10000.0
+  rope_scaling: null
+
+  tie_word_embeddings: true
+  attention_dropout: 0.0
+  hidden_dropout: 0.0
+  initializer_range: 0.02
+
+
+training:
+  optimizer: "adamw"
+  learning_rate: 3.0e-4
+  min_learning_rate: 3.0e-5
+  weight_decay: 0.1
+  adam_beta1: 0.9
+  adam_beta2: 0.95
+  adam_epsilon: 1.0e-8
+  max_grad_norm: 1.0
+
+  lr_scheduler: "cosine"
+  warmup_steps: 1000
+  total_tokens: 7_000_000_000      # 7B token training target (may epoch over fewer unique)
+
+  # Pretraining at seq_len 1024 (not 2048) ~doubles throughput to fit the ~$85-95
+  # budget on an A40. max_position_embeddings stays 2048 so the model retains
+  # longer-context capacity (RoPE) for inference/SFT. Effective batch = 2*64*1024.
+  micro_batch_size: 2              # A40 48GB; seq_len 1024 leaves headroom to try 4
+  gradient_accumulation_steps: 64  # Effective batch = 2 * 64 * 1024 = 131,072 tokens/step
+  sequence_length: 1024
+
+  mixed_precision: "bf16"
+
+  save_interval_steps: 500
+  eval_interval_steps: 250
+  log_interval_steps: 10
+  keep_last_n_checkpoints: 3
+
+
+infrastructure:
+  target_gpu: "a40_48gb"
+  num_gpus: 1
+  gradient_checkpointing: true
+  checkpoint_dir: "/workspace/cyberllm/checkpoints/1b/"
