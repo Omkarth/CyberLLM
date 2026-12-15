@@ -17,6 +17,9 @@ Usage:
 
     # Single question
     python training/chat.py --question "What is SQL injection?"
+
+    # Re-run the full sequence each step instead of using the KV cache (slow)
+    python training/chat.py --no-cache
 """
 
 import argparse
@@ -32,6 +35,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from model.config import ModelConfig
+from model.layers import KVCache
 from model.transformer import CyberLLM
 
 
@@ -120,6 +124,53 @@ def build_prompt(sp, token_map: dict, user_message: str, history: list = None) -
     return tokens
 
 
+def _sample_next(
+    next_logits: torch.Tensor,
+    generated: list,
+    temperature: float,
+    top_k: int,
+    top_p: float,
+    repetition_penalty: float,
+    banned_t,
+) -> int:
+    """Pick the next token: block IDs, repetition penalty, temperature, top-k, top-p."""
+    next_logits = next_logits.float().clone()
+    if banned_t is not None:
+        next_logits[banned_t] = float('-inf')
+
+    # Repetition penalty — penalise tokens seen in recent context
+    if repetition_penalty != 1.0:
+        for tid in set(generated[-50:]):
+            if next_logits[tid] > 0:
+                next_logits[tid] /= repetition_penalty
+            else:
+                next_logits[tid] *= repetition_penalty
+
+    # Temperature scaling
+    if temperature > 0:
+        next_logits /= temperature
+
+    # Top-k filtering
+    if top_k > 0:
+        topk_vals, topk_idx = torch.topk(next_logits, min(top_k, next_logits.size(-1)))
+        mask = torch.full_like(next_logits, float('-inf'))
+        mask.scatter_(0, topk_idx, topk_vals)
+        next_logits = mask
+
+    # Top-p (nucleus) filtering
+    probs = torch.softmax(next_logits, dim=-1)
+    sorted_probs, sorted_idx = torch.sort(probs, descending=True)
+    cumsum = torch.cumsum(sorted_probs, dim=0)
+    cutoff = (cumsum - sorted_probs) >= top_p
+    sorted_probs[cutoff] = 0
+    sorted_probs /= sorted_probs.sum()
+
+    # Sample
+    if temperature > 0:
+        return sorted_idx[torch.multinomial(sorted_probs, 1)].item()
+    return sorted_idx[0].item()
+
+
 def generate_response(
     model: CyberLLM,
     sp,
@@ -133,77 +184,66 @@ def generate_response(
     repetition_penalty: float = 1.3,
     device: str = "cpu",
     banned_ids: list = None,
+    use_cache: bool = True,
 ) -> str:
-    """Generate a response using custom sampling loop.
-    
+    """Generate a response using a custom sampling loop.
+
     This replaces model.generate() with a working top-k + top-p + repetition
     penalty sampler that produces coherent output.
+
+    With use_cache (the default) the prompt is processed once and each step
+    feeds only the newest token through the model's KV cache, the same way
+    space/app.py does. use_cache=False re-runs the whole sequence every step,
+    which is much slower but kept for comparisons.
     """
     tokens = build_prompt(sp, token_map, user_message, history)
+
+    # Keep prompt + answer inside the context window. The KV cache can't slide,
+    # so drop the oldest prompt tokens up front instead.
+    max_ctx = model.config.max_position_embeddings
+    max_new_tokens = max(1, min(max_new_tokens, max_ctx - 1))
+    tokens = tokens[-(max_ctx - max_new_tokens):]
     generated = list(tokens)
-    
+
     end_id = token_map["<|end|>"]
     eos_id = sp.eos_id()
     special_ids = set(token_map.values())
     banned = BANNED_IDS if banned_ids is None else banned_ids
     banned_t = torch.tensor(banned, dtype=torch.long, device=device) if banned else None
-    
-    for _ in range(max_new_tokens):
-        # Keep within context window
-        input_ids = torch.tensor([generated[-2048:]], dtype=torch.long, device=device)
-        
-        with torch.no_grad():
-            logits, _ = model(input_ids)
-        
-        next_logits = logits[0, -1].float()
-        if banned_t is not None:
-            next_logits[banned_t] = float('-inf')
-        
-        # Repetition penalty — penalize tokens seen in recent context
-        if repetition_penalty != 1.0:
-            for tid in set(generated[-50:]):
-                if next_logits[tid] > 0:
-                    next_logits[tid] /= repetition_penalty
-                else:
-                    next_logits[tid] *= repetition_penalty
-        
-        # Temperature scaling
-        if temperature > 0:
-            next_logits /= temperature
-        
-        # Top-k filtering
-        if top_k > 0:
-            topk_vals, topk_idx = torch.topk(next_logits, min(top_k, next_logits.size(-1)))
-            mask = torch.full_like(next_logits, float('-inf'))
-            mask.scatter_(0, topk_idx, topk_vals)
-            next_logits = mask
-        
-        # Top-p (nucleus) filtering
-        probs = torch.softmax(next_logits, dim=-1)
-        sorted_probs, sorted_idx = torch.sort(probs, descending=True)
-        cumsum = torch.cumsum(sorted_probs, dim=0)
-        cutoff = (cumsum - sorted_probs) >= top_p
-        sorted_probs[cutoff] = 0
-        sorted_probs /= sorted_probs.sum()
-        
-        # Sample
-        if temperature > 0:
-            next_token = sorted_idx[torch.multinomial(sorted_probs, 1)].item()
+    sample = dict(temperature=temperature, top_k=top_k, top_p=top_p,
+                  repetition_penalty=repetition_penalty, banned_t=banned_t)
+
+    with torch.inference_mode():
+        if use_cache:
+            dtype = next(model.parameters()).dtype
+            caches = [
+                KVCache(1, len(tokens) + max_new_tokens, model.config.num_kv_heads,
+                        model.config.head_dim, torch.device(device), dtype)
+                for _ in range(model.config.num_layers)
+            ]
+            # Prefill: run the whole prompt once to fill the cache.
+            logits, _ = model(torch.tensor([tokens], dtype=torch.long, device=device),
+                              kv_caches=caches)
+            for _ in range(max_new_tokens):
+                next_token = _sample_next(logits[0, -1], generated, **sample)
+                if next_token == end_id or next_token == eos_id:
+                    break
+                generated.append(next_token)
+                # Decode step: only the new token goes through the model.
+                logits, _ = model(torch.tensor([[next_token]], dtype=torch.long, device=device),
+                                  kv_caches=caches)
         else:
-            next_token = sorted_idx[0].item()
-        
-        # Stop on end tokens
-        if next_token == end_id or next_token == eos_id:
-            break
-        
-        generated.append(next_token)
-    
-    # Extract only the new tokens (after the prompt)
-    new_tokens = generated[len(tokens):]
-    
-    # Remove any special token IDs
-    new_tokens = [t for t in new_tokens if t not in special_ids]
-    
+            for _ in range(max_new_tokens):
+                input_ids = torch.tensor([generated[-max_ctx:]], dtype=torch.long, device=device)
+                logits, _ = model(input_ids)
+                next_token = _sample_next(logits[0, -1], generated, **sample)
+                if next_token == end_id or next_token == eos_id:
+                    break
+                generated.append(next_token)
+
+    # Keep only the new tokens (after the prompt), without special token IDs
+    new_tokens = [t for t in generated[len(tokens):] if t not in special_ids]
+
     response = sp.decode(new_tokens)
     # Older SFT data stored newlines as (double-)escaped "\n" text; render any
     # residual escapes as real newlines so output formats correctly.
@@ -218,6 +258,7 @@ def interactive_chat(
     temperature: float = 0.7,
     max_tokens: int = 512,
     device: str = "auto",
+    use_cache: bool = True,
 ):
     """Run interactive chat loop."""
     print("╔════════════════════════════════════════════════════════════╗")
@@ -251,6 +292,7 @@ def interactive_chat(
 
     print(f"\n  Temperature: {temperature}")
     print(f"  Max tokens: {max_tokens}")
+    print(f"  KV cache: {'on' if use_cache else 'off'}")
     print(f"\n  Type your cybersecurity questions below.")
     print(f"  Commands: 'quit' to exit, 'clear' to reset history, 'temp N' to change temperature")
     print(f"{'─'*60}\n")
@@ -294,6 +336,7 @@ def interactive_chat(
             max_new_tokens=max_tokens,
             temperature=temperature,
             device=device,
+            use_cache=use_cache,
         )
 
         elapsed = time.time() - start
@@ -317,6 +360,7 @@ def single_query(
     temperature: float = 0.7,
     max_tokens: int = 512,
     device: str = "auto",
+    use_cache: bool = True,
 ):
     """Answer a single question (non-interactive)."""
     if device == "auto":
@@ -341,6 +385,7 @@ def single_query(
         max_new_tokens=max_tokens,
         temperature=temperature,
         device=device,
+        use_cache=use_cache,
     )
     elapsed = time.time() - start
 
@@ -362,6 +407,8 @@ def main():
                        help="Single question (non-interactive mode)")
     parser.add_argument("--no-ban", action="store_true",
                        help="Don't block never-seen token IDs (tokenizer/unseen_token_ids.json)")
+    parser.add_argument("--no-cache", action="store_true",
+                       help="Re-run the whole sequence every step instead of using the KV cache (slow)")
 
     args = parser.parse_args()
     global BANNED_IDS
@@ -399,12 +446,14 @@ def main():
     if args.question:
         single_query(
             args.model, args.config, args.tokenizer,
-            args.question, args.temperature, args.max_tokens, args.device
+            args.question, args.temperature, args.max_tokens, args.device,
+            use_cache=not args.no_cache,
         )
     else:
         interactive_chat(
             args.model, args.config, args.tokenizer,
-            args.temperature, args.max_tokens, args.device
+            args.temperature, args.max_tokens, args.device,
+            use_cache=not args.no_cache,
         )
 
 
