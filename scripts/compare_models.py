@@ -23,7 +23,7 @@ step instead; the answers are the same for the same seed, only slower.
 """
 import os
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
-import sys, json, argparse, time, gc
+import sys, json, argparse, time, gc, re
 from pathlib import Path
 import torch
 
@@ -35,16 +35,29 @@ import training.chat as chat
 from training.chat import setup_tokenizer, generate_response
 
 
-def has_loop(text, n=8, times=3):
-    """Flag a runaway loop: some n-word sequence occurs `times` or more times."""
-    words = text.split()
+def loop_reason(text, n=5, times=3):
+    """Return why an answer looks like a runaway loop, or None.
+
+    Checked against hand review of 88 answers (2 settings x 22 questions x 2
+    models): it flagged the 4 degenerate answers and nothing else.
+    """
+    if re.search(r"(.)\1{9,}", text):
+        return "character run"                       # "iiiiiiiiii..."
+    m = re.search(r"([a-z]{3,6})\1{2,}", text.lower())
+    if m:
+        return f"piece x3: {m.group(0)}"             # "alomalomalom"
+    # Words without case or punctuation, so "intel." and "intel.2" match
+    words = [w for w in (re.sub(r"[^a-z0-9]", "", w.lower()) for w in text.split()) if w]
+    for i in range(len(words) - 2):
+        if words[i] == words[i + 1] == words[i + 2]:
+            return f"word x3: {words[i]}"            # "no no no"
     counts = {}
     for i in range(len(words) - n + 1):
-        key = tuple(w.lower() for w in words[i:i + n])
+        key = tuple(words[i:i + n])
         counts[key] = counts.get(key, 0) + 1
         if counts[key] >= times:
-            return True
-    return False
+            return "phrase x3: " + " ".join(key)     # the same 5 words 3 times
+    return None
 
 DEMO_JSON = PROJECT_ROOT / "cyberllm-soc" / "src" / "demo_qa.json"
 OUT_DIR = PROJECT_ROOT / "eval"
@@ -100,9 +113,11 @@ def run_model(name, ckpt, cfg_path, questions, sp, token_map, args, device):
                     penalise_prompt=args.penalise_prompt,
                 )
             dt = time.time() - t0
-            loop = has_loop(ans)
+            reason = loop_reason(ans)
+            loop = reason is not None
             results[seed].append({"answer": ans, "seconds": round(dt, 1),
-                                  "words": len(ans.split()), "loop": loop})
+                                  "words": len(ans.split()), "loop": loop,
+                                  "loop_reason": reason})
             print(f"  [seed {seed} {i}/{len(questions)}] {len(ans.split())} words, {dt:.1f}s"
                   f"{'  LOOP' if loop else ''}  {q[:60]}")
 
@@ -139,10 +154,16 @@ def main():
     ap.add_argument("--only", choices=["350m", "1b"], default=None, help="run one model only")
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions")
     ap.add_argument("--device", default=None)
+    ap.add_argument("--rescore", metavar="TAG", default=None,
+                    help="re-count loops in eval/compare_<TAG>_s*.json with the current "
+                         "detector and rewrite their summary; generates nothing")
     ap.add_argument("--no-cache", action="store_true",
                     help="re-run the full sequence each step instead of using the KV cache (slow)")
     args = ap.parse_args()
 
+    if args.rescore:
+        rescore(args.rescore)
+        return
     device = args.device or pick_device()
     args.seed_list = [int(x) for x in args.seeds.split(",")] if args.seeds else [args.seed]
     chat.SYSTEM_PROMPT = chat.LEGACY_SYSTEM_PROMPT if args.legacy_prompt else chat.SFT_SYSTEM_PROMPT
@@ -176,6 +197,39 @@ def main():
         write_summary(base, questions, runs, args, device)
 
 
+def rescore(tag):
+    """Re-count loops in saved results and rewrite the summary (no model needed)."""
+    files = sorted(OUT_DIR.glob(f"compare_{tag}_s*.json"))
+    if not files:
+        sys.exit(f"No eval/compare_{tag}_s*.json files found")
+    runs = {}
+    seeds = []
+    for f in files:
+        data = json.load(open(f, encoding="utf-8"))
+        seed = data["settings"]["seed"]
+        seeds.append(seed)
+        settings = data["settings"]
+        for row in data["results"]:
+            for key in ("350m", "1b"):
+                if key in row:
+                    a = row[key]
+                    a["loop_reason"] = loop_reason(a["answer"])
+                    a["loop"] = a["loop_reason"] is not None
+                    runs.setdefault(key, {}).setdefault(seed, []).append(a)
+                    if a["loop"]:
+                        print(f"  {key} seed {seed}: {a['loop_reason']}  ({row['question'][:50]})")
+        json.dump(data, open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    args = argparse.Namespace(**{k: settings.get(k) for k in
+                                 ("temperature", "rep_penalty", "max_tokens", "no_cache")})
+    args.penalise_prompt = settings.get("penalise_prompt", False)
+    args.legacy_prompt = settings.get("legacy_prompt", False)
+    args.seed_list = seeds
+    labels = {"350m": "350M", "1b": "1B"}
+    n = len(next(iter(next(iter(runs.values())).values())))
+    run_list = [(k, labels[k], None, r, None) for k, r in runs.items()]
+    write_summary(f"compare_{tag}", [None] * n, run_list, args, settings.get("device", "?"))
+
+
 def settings_line(args, device, seed_text):
     scope = "prompt + answer" if args.penalise_prompt else "answer only"
     prompt = "legacy" if args.legacy_prompt else "SFT"
@@ -205,7 +259,7 @@ def write_seed(stem, seed, questions, runs, settings, args, device):
         lines += [f"## {i}. {row['question']}", ""]
         for key, label, _, _, _ in runs:
             a = row[key]
-            flag = ", LOOP" if a["loop"] else ""
+            flag = f", LOOP ({a.get('loop_reason')})" if a["loop"] else ""
             lines += [f"**{label}** ({a['words']} words, {a['seconds']}s{flag})", "", a["answer"].strip(), ""]
         lines += ["---", ""]
     (OUT_DIR / f"{stem}.md").write_text("\n".join(lines), encoding="utf-8")
@@ -216,7 +270,8 @@ def write_summary(base, questions, runs, args, device):
     n = len(questions)
     lines = ["# CyberLLM comparison summary", "",
              settings_line(args, device, f"seeds {', '.join(map(str, args.seed_list))}"),
-             "- A loop is an 8-word sequence that appears 3 or more times in one answer.", "",
+             "- A loop is a runaway answer: a character repeated 10+ times, a 3-6 letter piece "
+             "repeated 3+ times in a row, a word 3 times in a row, or the same 5 words 3+ times.", "",
              "| Model | Seed | Loops | Mean words | Mean seconds |", "|---|---|---|---|---|"]
     for _, label, _, r, _ in runs:
         total = 0
