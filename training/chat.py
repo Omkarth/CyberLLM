@@ -39,12 +39,25 @@ from model.layers import KVCache
 from model.transformer import CyberLLM
 
 
-SYSTEM_PROMPT = (
+# The exact system prompt in every example of the SFT data (cybersec_sft_v3.jsonl).
+# The models never saw any other system prompt, so inference uses this one.
+SFT_SYSTEM_PROMPT = (
+    "You are CyberLLM, a cybersecurity assistant. You provide accurate, "
+    "actionable security guidance focused on defensive security."
+)
+# The longer prompt chat.py used before; kept for comparisons (--legacy-prompt).
+LEGACY_SYSTEM_PROMPT = (
     "You are CyberLLM, a cybersecurity assistant specialized in threat analysis, "
     "incident response, vulnerability assessment, detection engineering, and security "
     "architecture. You provide accurate, actionable security guidance focused on "
     "defensive security. You do not provide working exploit code or offensive tools."
 )
+SYSTEM_PROMPT = SFT_SYSTEM_PROMPT
+
+# Repetition penalty, applied only to tokens of the answer being generated.
+# 1.1 gave the fewest runaway loops in the 22-question comparison; 1.3 broke
+# numbered lists.
+DEFAULT_REP_PENALTY = 1.1
 
 
 # Token IDs that (almost) never occur in the pretraining shards. Their tied
@@ -126,21 +139,24 @@ def build_prompt(sp, token_map: dict, user_message: str, history: list = None) -
 
 def _sample_next(
     next_logits: torch.Tensor,
-    generated: list,
+    recent: list,
     temperature: float,
     top_k: int,
     top_p: float,
     repetition_penalty: float,
     banned_t,
 ) -> int:
-    """Pick the next token: block IDs, repetition penalty, temperature, top-k, top-p."""
+    """Pick the next token: block IDs, repetition penalty, temperature, top-k, top-p.
+
+    recent holds the token IDs the repetition penalty applies to.
+    """
     next_logits = next_logits.float().clone()
     if banned_t is not None:
         next_logits[banned_t] = float('-inf')
 
-    # Repetition penalty — penalise tokens seen in recent context
+    # Repetition penalty — penalise recently generated tokens
     if repetition_penalty != 1.0:
-        for tid in set(generated[-50:]):
+        for tid in set(recent):
             if next_logits[tid] > 0:
                 next_logits[tid] /= repetition_penalty
             else:
@@ -181,10 +197,11 @@ def generate_response(
     temperature: float = 0.7,
     top_k: int = 40,
     top_p: float = 0.9,
-    repetition_penalty: float = 1.3,
+    repetition_penalty: float = DEFAULT_REP_PENALTY,
     device: str = "cpu",
     banned_ids: list = None,
     use_cache: bool = True,
+    penalise_prompt: bool = False,
 ) -> str:
     """Generate a response using a custom sampling loop.
 
@@ -195,6 +212,10 @@ def generate_response(
     feeds only the newest token through the model's KV cache, the same way
     space/app.py does. use_cache=False re-runs the whole sequence every step,
     which is much slower but kept for comparisons.
+
+    The repetition penalty covers the last 50 tokens of the answer only. With
+    penalise_prompt=True it covers the last 50 tokens of prompt + answer, as
+    before (so early in an answer, words from the question were penalised).
     """
     tokens = build_prompt(sp, token_map, user_message, history)
 
@@ -204,6 +225,10 @@ def generate_response(
     max_new_tokens = max(1, min(max_new_tokens, max_ctx - 1))
     tokens = tokens[-(max_ctx - max_new_tokens):]
     generated = list(tokens)
+    prompt_len = len(tokens)
+
+    def recent():
+        return generated[-50:] if penalise_prompt else generated[prompt_len:][-50:]
 
     end_id = token_map["<|end|>"]
     eos_id = sp.eos_id()
@@ -225,7 +250,7 @@ def generate_response(
             logits, _ = model(torch.tensor([tokens], dtype=torch.long, device=device),
                               kv_caches=caches)
             for _ in range(max_new_tokens):
-                next_token = _sample_next(logits[0, -1], generated, **sample)
+                next_token = _sample_next(logits[0, -1], recent(), **sample)
                 if next_token == end_id or next_token == eos_id:
                     break
                 generated.append(next_token)
@@ -236,7 +261,7 @@ def generate_response(
             for _ in range(max_new_tokens):
                 input_ids = torch.tensor([generated[-max_ctx:]], dtype=torch.long, device=device)
                 logits, _ = model(input_ids)
-                next_token = _sample_next(logits[0, -1], generated, **sample)
+                next_token = _sample_next(logits[0, -1], recent(), **sample)
                 if next_token == end_id or next_token == eos_id:
                     break
                 generated.append(next_token)
@@ -259,6 +284,7 @@ def interactive_chat(
     max_tokens: int = 512,
     device: str = "auto",
     use_cache: bool = True,
+    repetition_penalty: float = DEFAULT_REP_PENALTY,
 ):
     """Run interactive chat loop."""
     print("╔════════════════════════════════════════════════════════════╗")
@@ -292,6 +318,7 @@ def interactive_chat(
 
     print(f"\n  Temperature: {temperature}")
     print(f"  Max tokens: {max_tokens}")
+    print(f"  Repetition penalty: {repetition_penalty}")
     print(f"  KV cache: {'on' if use_cache else 'off'}")
     print(f"\n  Type your cybersecurity questions below.")
     print(f"  Commands: 'quit' to exit, 'clear' to reset history, 'temp N' to change temperature")
@@ -337,6 +364,7 @@ def interactive_chat(
             temperature=temperature,
             device=device,
             use_cache=use_cache,
+            repetition_penalty=repetition_penalty,
         )
 
         elapsed = time.time() - start
@@ -361,6 +389,7 @@ def single_query(
     max_tokens: int = 512,
     device: str = "auto",
     use_cache: bool = True,
+    repetition_penalty: float = DEFAULT_REP_PENALTY,
 ):
     """Answer a single question (non-interactive)."""
     if device == "auto":
@@ -386,6 +415,7 @@ def single_query(
         temperature=temperature,
         device=device,
         use_cache=use_cache,
+        repetition_penalty=repetition_penalty,
     )
     elapsed = time.time() - start
 
@@ -407,11 +437,17 @@ def main():
                        help="Single question (non-interactive mode)")
     parser.add_argument("--no-ban", action="store_true",
                        help="Don't block never-seen token IDs (tokenizer/unseen_token_ids.json)")
+    parser.add_argument("--rep-penalty", type=float, default=DEFAULT_REP_PENALTY,
+                       help="Repetition penalty on the answer's recent tokens (default 1.1)")
+    parser.add_argument("--legacy-prompt", action="store_true",
+                       help="Use the old long system prompt instead of the SFT one")
     parser.add_argument("--no-cache", action="store_true",
                        help="Re-run the whole sequence every step instead of using the KV cache (slow)")
 
     args = parser.parse_args()
-    global BANNED_IDS
+    global BANNED_IDS, SYSTEM_PROMPT
+    if args.legacy_prompt:
+        SYSTEM_PROMPT = LEGACY_SYSTEM_PROMPT
     if args.no_ban:
         BANNED_IDS = []
     elif BANNED_IDS:
@@ -447,13 +483,13 @@ def main():
         single_query(
             args.model, args.config, args.tokenizer,
             args.question, args.temperature, args.max_tokens, args.device,
-            use_cache=not args.no_cache,
+            use_cache=not args.no_cache, repetition_penalty=args.rep_penalty,
         )
     else:
         interactive_chat(
             args.model, args.config, args.tokenizer,
             args.temperature, args.max_tokens, args.device,
-            use_cache=not args.no_cache,
+            use_cache=not args.no_cache, repetition_penalty=args.rep_penalty,
         )
 
 

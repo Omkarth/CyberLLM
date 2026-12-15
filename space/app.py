@@ -53,11 +53,15 @@ NUM_THREADS = int(os.environ.get("TORCH_NUM_THREADS", "2"))
 # Stop generating before the Space proxy times the request out.
 TIME_BUDGET_S = float(os.environ.get("GEN_TIME_BUDGET_S", "50"))
 
+# The exact system prompt in every SFT example. The models never saw another one,
+# so every endpoint uses it; task instructions go in the user message instead.
 SYSTEM_PROMPT = (
-    "You are CyberLLM, a cybersecurity assistant specialized in threat analysis, "
-    "incident response, vulnerability assessment, detection engineering, and security "
-    "architecture. You provide accurate, actionable security guidance."
+    "You are CyberLLM, a cybersecurity assistant. You provide accurate, "
+    "actionable security guidance focused on defensive security."
 )
+# Applied only to tokens of the answer. 1.1 gave the fewest runaway loops in
+# testing; 1.3 broke numbered lists.
+REP_PENALTY = float(os.environ.get("GEN_REP_PENALTY", "1.1"))
 
 app = FastAPI(title="CyberLLM API", docs_url=None, redoc_url=None)
 app.add_middleware(
@@ -136,11 +140,12 @@ def load_model() -> None:
 
 def generate(prompt: str, system_prompt: str | None = None, max_tokens: int = 200,
              temperature: float = 0.7, top_k: int = 40, top_p: float = 0.9,
-             rep_penalty: float = 1.3) -> str:
+             rep_penalty: float | None = None) -> str:
     """Custom sampling loop (same sampling as web/app.py) using the model's
     KV cache, plus a wall-clock budget so slow CPU generation never exceeds
     the request timeout."""
     sys_p = system_prompt or SYSTEM_PROMPT
+    rep_penalty = REP_PENALTY if rep_penalty is None else rep_penalty
     tokens = [token_map["<|system|>"]] + sp.encode(sys_p) + [token_map["<|end|>"]]
     tokens += [token_map["<|user|>"]] + sp.encode(prompt) + [token_map["<|end|>"]]
     tokens += [token_map["<|assistant|>"]]
@@ -151,6 +156,7 @@ def generate(prompt: str, system_prompt: str | None = None, max_tokens: int = 20
     max_ctx = min(2048, model.config.max_position_embeddings)
     tokens = tokens[-(max_ctx - max_tokens):]
     generated = list(tokens)
+    prompt_len = len(tokens)
 
     with model_lock, torch.inference_mode():
         # KV cache: the prompt is processed once, then each step feeds only
@@ -167,7 +173,7 @@ def generate(prompt: str, system_prompt: str | None = None, max_tokens: int = 20
             if banned is not None:
                 nl[banned] = float("-inf")
             if rep_penalty != 1.0:
-                for tid in set(generated[-50:]):
+                for tid in set(generated[prompt_len:][-50:]):  # answer tokens only
                     if nl[tid] > 0: nl[tid] /= rep_penalty
                     else: nl[tid] *= rep_penalty
             nl /= temperature
@@ -220,12 +226,10 @@ async def analyze(request: Request):
         f"User: {a.get('user','?')}\nLog: {a.get('raw_log','?')}\n\n"
         f"Explain: what happened, why it is dangerous, and recommended actions."
     )
-    sys_p = ("You are CyberLLM, a SOC analyst assistant. Analyze alerts with clear, "
-             "actionable threat assessments. Be concise and technical.")
     if model is None:
         return _not_ready()
     start = time.time()
-    r = await run_in_threadpool(generate, prompt, system_prompt=sys_p, max_tokens=300, temperature=0.6)
+    r = await run_in_threadpool(generate, prompt, max_tokens=300, temperature=0.6)
     return {"analysis": r, "time": round(time.time() - start, 2)}
 
 
@@ -238,12 +242,10 @@ async def playbook(request: Request):
         f"Alert: {a.get('title','?')}\nSeverity: {a.get('severity','?')}\n\n"
         f"Provide numbered steps for containment, investigation, eradication, recovery."
     )
-    sys_p = ("You are CyberLLM, a SOC analyst assistant. Generate clear numbered "
-             "incident response playbooks with specific, actionable steps.")
     if model is None:
         return _not_ready()
     start = time.time()
-    r = await run_in_threadpool(generate, prompt, system_prompt=sys_p, max_tokens=300, temperature=0.6)
+    r = await run_in_threadpool(generate, prompt, max_tokens=300, temperature=0.6)
     return {"playbook": r, "time": round(time.time() - start, 2)}
 
 
@@ -255,14 +257,13 @@ async def alert_chat(request: Request):
     prompt = (
         f"Context — you are helping investigate this alert:\n"
         f"Alert: {a.get('title','?')}\nSource IP: {a.get('src_ip','?')}\n"
-        f"Host: {a.get('hostname','?')}\n\nAnalyst asks: {msg}"
+        f"Host: {a.get('hostname','?')}\n\nAnalyst asks: {msg}\n\n"
+        f"Answer specifically for this alert, with actionable steps."
     )
-    sys_p = ("You are CyberLLM, a SOC analyst assistant. Answer investigation "
-             "questions about the current alert. Be specific and actionable.")
     if model is None:
         return _not_ready()
     start = time.time()
-    r = await run_in_threadpool(generate, prompt, system_prompt=sys_p, max_tokens=250, temperature=0.7)
+    r = await run_in_threadpool(generate, prompt, max_tokens=250, temperature=0.7)
     return {"response": r, "time": round(time.time() - start, 2)}
 
 

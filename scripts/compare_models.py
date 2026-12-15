@@ -10,6 +10,14 @@ Usage:
     python scripts/compare_models.py --limit 8
     python scripts/compare_models.py --m350 checkpoints/sft_v5/best/model.pt
 
+    # New defaults (SFT prompt, penalty 1.1 on the answer only) over 3 seeds
+    python scripts/compare_models.py --seeds 42,1,2 --tag new
+    # The old settings, for comparison
+    python scripts/compare_models.py --seeds 42,1,2 --legacy-prompt --rep-penalty 1.3 --penalise-prompt --tag old
+
+With several seeds, each seed gets its own eval/compare_<tag>_s<seed>.md/.json, and
+eval/compare_<tag>_summary.md counts runaway loops and averages length and time.
+
 Generation uses chat.py's KV-cache loop. --no-cache re-runs the full sequence each
 step instead; the answers are the same for the same seed, only slower.
 """
@@ -26,11 +34,17 @@ from model.transformer import CyberLLM
 import training.chat as chat
 from training.chat import setup_tokenizer, generate_response
 
-# The exact system prompt used in every example of cybersec_sft_v3.jsonl
-SFT_SYSTEM_PROMPT = (
-    "You are CyberLLM, a cybersecurity assistant. You provide accurate, "
-    "actionable security guidance focused on defensive security."
-)
+
+def has_loop(text, n=8, times=3):
+    """Flag a runaway loop: some n-word sequence occurs `times` or more times."""
+    words = text.split()
+    counts = {}
+    for i in range(len(words) - n + 1):
+        key = tuple(w.lower() for w in words[i:i + n])
+        counts[key] = counts.get(key, 0) + 1
+        if counts[key] >= times:
+            return True
+    return False
 
 DEMO_JSON = PROJECT_ROOT / "cyberllm-soc" / "src" / "demo_qa.json"
 OUT_DIR = PROJECT_ROOT / "eval"
@@ -72,19 +86,25 @@ def run_model(name, ckpt, cfg_path, questions, sp, token_map, args, device):
     print(f"  params: {n_params/1e6:.0f}M")
     model = model.to(device).eval()
 
-    results = []
-    for i, q in enumerate(questions, 1):
-        torch.manual_seed(args.seed)
-        t0 = time.time()
-        with torch.no_grad():
-            ans = generate_response(
-                model, sp, token_map, q,
-                max_new_tokens=args.max_tokens, temperature=args.temperature, device=device,
-                repetition_penalty=args.rep_penalty, use_cache=not args.no_cache,
-            )
-        dt = time.time() - t0
-        results.append({"answer": ans, "seconds": round(dt, 1), "words": len(ans.split())})
-        print(f"  [{i}/{len(questions)}] {len(ans.split())} words, {dt:.1f}s  {q[:60]}")
+    results = {}  # seed -> list of answers, one per question
+    for seed in args.seed_list:
+        results[seed] = []
+        for i, q in enumerate(questions, 1):
+            torch.manual_seed(seed)
+            t0 = time.time()
+            with torch.no_grad():
+                ans = generate_response(
+                    model, sp, token_map, q,
+                    max_new_tokens=args.max_tokens, temperature=args.temperature, device=device,
+                    repetition_penalty=args.rep_penalty, use_cache=not args.no_cache,
+                    penalise_prompt=args.penalise_prompt,
+                )
+            dt = time.time() - t0
+            loop = has_loop(ans)
+            results[seed].append({"answer": ans, "seconds": round(dt, 1),
+                                  "words": len(ans.split()), "loop": loop})
+            print(f"  [seed {seed} {i}/{len(questions)}] {len(ans.split())} words, {dt:.1f}s"
+                  f"{'  LOOP' if loop else ''}  {q[:60]}")
 
     del model
     gc.collect()
@@ -105,11 +125,17 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=400)
     ap.add_argument("--temperature", type=float, default=0.3)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--rep-penalty", type=float, default=1.3,
-                    help="1.3 = chat.py default; try 1.0 and 1.1")
+    ap.add_argument("--seeds", default=None,
+                    help="comma-separated seeds, e.g. 42,1,2 (overrides --seed)")
+    ap.add_argument("--rep-penalty", type=float, default=chat.DEFAULT_REP_PENALTY,
+                    help="default 1.1 (chat.py); the old default was 1.3")
+    ap.add_argument("--penalise-prompt", action="store_true",
+                    help="old behaviour: the penalty also covers prompt tokens")
     ap.add_argument("--tag", default="", help="suffix for output files, e.g. rp10")
+    ap.add_argument("--legacy-prompt", action="store_true",
+                    help="use chat.py's old long system prompt instead of the SFT one")
     ap.add_argument("--sft-prompt", action="store_true",
-                    help="use the system prompt the models were fine-tuned with, not chat.py's")
+                    help="no effect: the SFT prompt is now the default (kept for old commands)")
     ap.add_argument("--only", choices=["350m", "1b"], default=None, help="run one model only")
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions")
     ap.add_argument("--device", default=None)
@@ -118,15 +144,16 @@ def main():
     args = ap.parse_args()
 
     device = args.device or pick_device()
-    if args.sft_prompt:
-        chat.SYSTEM_PROMPT = SFT_SYSTEM_PROMPT
+    args.seed_list = [int(x) for x in args.seeds.split(",")] if args.seeds else [args.seed]
+    chat.SYSTEM_PROMPT = chat.LEGACY_SYSTEM_PROMPT if args.legacy_prompt else chat.SFT_SYSTEM_PROMPT
     print(f"System prompt: {chat.SYSTEM_PROMPT[:70]}...")
     data = json.load(open(DEMO_JSON, encoding="utf-8"))
     questions = [item["question"] for item in data]
     if args.limit:
         questions = questions[: args.limit]
     print(f"{len(questions)} questions, temp {args.temperature}, "
-          f"rep penalty {args.rep_penalty}, max {args.max_tokens} tokens, "
+          f"rep penalty {args.rep_penalty} ({'prompt + answer' if args.penalise_prompt else 'answer only'}), "
+          f"max {args.max_tokens} tokens, seeds {args.seed_list}, "
           f"KV cache {'off' if args.no_cache else 'on'}")
 
     sp, token_map = setup_tokenizer(str(PROJECT_ROOT / args.tokenizer))
@@ -139,36 +166,70 @@ def main():
         runs.append(("1b", "1B", args.m1b, r, p))
 
     OUT_DIR.mkdir(exist_ok=True)
-    stem = f"compare_{args.tag}" if args.tag else "compare"
+    base = f"compare_{args.tag}" if args.tag else "compare"
+    settings = vars(args) | {"device": device, "system_prompt": chat.SYSTEM_PROMPT}
+    multi = len(args.seed_list) > 1
+    for seed in args.seed_list:
+        stem = f"{base}_s{seed}" if multi else base
+        write_seed(stem, seed, questions, runs, settings, args, device)
+    if multi:
+        write_summary(base, questions, runs, args, device)
+
+
+def settings_line(args, device, seed_text):
+    scope = "prompt + answer" if args.penalise_prompt else "answer only"
+    prompt = "legacy" if args.legacy_prompt else "SFT"
+    return (f"- {prompt} system prompt, temperature {args.temperature}, repetition penalty "
+            f"{args.rep_penalty} ({scope}), max {args.max_tokens} tokens, {seed_text}, "
+            f"device {device}, KV cache {'off' if args.no_cache else 'on'}")
+
+
+def write_seed(stem, seed, questions, runs, settings, args, device):
     rows = []
     for i, q in enumerate(questions):
         row = {"question": q}
         for key, _, _, r, _ in runs:
-            row[key] = r[i]
+            row[key] = r[seed][i]
         rows.append(row)
     json.dump(
-        {"settings": vars(args) | {"device": device}, "results": rows},
+        {"settings": settings | {"seed": seed}, "results": rows},
         open(OUT_DIR / f"{stem}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2,
     )
 
-    lines = [" vs ".join(label for _, label, _, _, _ in runs), ""]
-    lines[0] = "# CyberLLM " + lines[0]
-    for _, label, ckpt, _, p in runs:
-        lines.append(f"- {label}: `{ckpt}` ({p/1e6:.0f}M params)")
-    lines += [
-        f"- temperature {args.temperature}, repetition penalty {args.rep_penalty}, "
-        f"max {args.max_tokens} tokens, seed {args.seed}, device {device}, "
-        f"KV cache {'off' if args.no_cache else 'on'}",
-        "",
-    ]
+    lines = ["# CyberLLM " + " vs ".join(label for _, label, _, _, _ in runs), ""]
+    for _, label, ckpt, r, p in runs:
+        loops = sum(a["loop"] for a in r[seed])
+        lines.append(f"- {label}: `{ckpt}` ({p/1e6:.0f}M params), loops: {loops}/{len(questions)}")
+    lines += [settings_line(args, device, f"seed {seed}"), ""]
     for i, row in enumerate(rows, 1):
         lines += [f"## {i}. {row['question']}", ""]
         for key, label, _, _, _ in runs:
             a = row[key]
-            lines += [f"**{label}** ({a['words']} words, {a['seconds']}s)", "", a["answer"].strip(), ""]
+            flag = ", LOOP" if a["loop"] else ""
+            lines += [f"**{label}** ({a['words']} words, {a['seconds']}s{flag})", "", a["answer"].strip(), ""]
         lines += ["---", ""]
     (OUT_DIR / f"{stem}.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"\nWrote {OUT_DIR / (stem + '.md')} and {OUT_DIR / (stem + '.json')}")
+    print(f"Wrote {OUT_DIR / (stem + '.md')} and {OUT_DIR / (stem + '.json')}")
+
+
+def write_summary(base, questions, runs, args, device):
+    n = len(questions)
+    lines = ["# CyberLLM comparison summary", "",
+             settings_line(args, device, f"seeds {', '.join(map(str, args.seed_list))}"),
+             "- A loop is an 8-word sequence that appears 3 or more times in one answer.", "",
+             "| Model | Seed | Loops | Mean words | Mean seconds |", "|---|---|---|---|---|"]
+    for _, label, _, r, _ in runs:
+        total = 0
+        for seed in args.seed_list:
+            ans = r[seed]
+            loops = sum(a["loop"] for a in ans)
+            total += loops
+            lines.append(f"| {label} | {seed} | {loops}/{n} "
+                         f"| {sum(a['words'] for a in ans) / n:.0f} "
+                         f"| {sum(a['seconds'] for a in ans) / n:.1f} |")
+        lines.append(f"| **{label}** | **all** | **{total}/{n * len(args.seed_list)}** | | |")
+    (OUT_DIR / f"{base}_summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Wrote {OUT_DIR / (base + '_summary.md')}")
 
 
 if __name__ == "__main__":
