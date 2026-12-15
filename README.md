@@ -1,8 +1,11 @@
 # 🛡️ CyberLLM
 
-**A domain-specific cybersecurity language model built entirely from scratch.**
+**Domain-specific cybersecurity language models built entirely from scratch.**
 
-No fine-tuning of existing models. Custom tokenizer, custom transformer architecture, custom data pipeline, pretrained on 5 billion tokens of cybersecurity data.
+No fine-tuning of existing models. Custom tokeniser, custom transformer architecture and custom data pipeline. There are two models:
+
+- **[CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B):** 1.13B parameters, pretrained on 7B tokens of mostly cybersecurity text, then instruction-tuned. This model serves the live demo.
+- **[CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM-350M):** 303M parameters, pretrained on 5B tokens, then instruction-tuned. This was the first model, and the demo's offline mode shows answers it pre-generated.
 
 **Live demo:** [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/), a SOC analyst dashboard running the 1.13B model ([CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B)) on CPU, so replies take about 15–25 s. Live answers are experimental and can include made-up details.
 
@@ -24,20 +27,34 @@ of incoming data; least privilege database roles; and access management controls
 
 ## Model Card
 
-| | |
-|---|---|
-| **Parameters** | 303.4M |
-| **Architecture** | LLaMA-3 style decoder-only transformer |
-| **Training Tokens** | 5B (1.5 epochs over 3.4B unique tokens) |
-| **Security Data** | 3.2B tokens (90%+ of training mix) |
-| **Final Loss** | 3.80 (pretrain) → 1.28 (SFT) |
-| **Vocab Size** | 32,000 (custom SentencePiece) |
-| **Context Length** | 2,048 tokens |
-| **Training Hardware** | NVIDIA A40 48GB |
-| **Training Time** | ~85 hours (pretrain) + 10 min (SFT) |
-| **Total Cost** | ~$40 |
+| | CyberLLM-1B | CyberLLM-350M |
+|---|---|---|
+| **Parameters** | 1.13B | 303.4M |
+| **Architecture** | LLaMA-3 style decoder-only transformer | LLaMA-3 style decoder-only transformer |
+| **Pretraining Tokens** | 7.0B (~1.2 epochs over 6.04B unique tokens) | 5B (1.5 epochs over 3.4B unique tokens) |
+| **Training Mix** | 67% security / 23% general / 10% code | 3.2B security tokens (90%+ of mix) |
+| **Final Loss** | ≈3.5 training loss at the end of pretraining (best batch 3.29); SFT validation loss not recorded | 3.80 (pretrain) → 1.28 (SFT) |
+| **SFT Data** | 3,750 instruction pairs (`cybersec_sft_v3.jsonl`) | 3,750 instruction pairs (`cybersec_sft_v3.jsonl`) |
+| **Vocab Size** | 32,000 (shared custom SentencePiece) | 32,000 (shared custom SentencePiece) |
+| **Context Length** | 2,048 tokens (pretrained at 1,024) | 2,048 tokens |
+| **Training Hardware** | NVIDIA A40 48GB (RunPod) | NVIDIA A40 48GB (RunPod) |
+| **Training Time** | 254 hours (pretrain, 35,603 steps) + 18 min (SFT) | ~85 hours (pretrain) + 10 min (SFT) |
+| **Total Cost** | ~$150 (~$117 of it pretraining compute) | ~$61 |
 
 ## Architecture
+
+```
+CyberLLM-1B
+├── Token Embedding (32,000 × 2,048)
+├── 24 × Transformer Block
+│   ├── RMSNorm
+│   ├── Grouped Query Attention (32 Q-heads, 8 KV-heads, head dim 64)
+│   │   └── RoPE positional encoding
+│   ├── RMSNorm
+│   └── SwiGLU FFN (2,048 → 5,504 → 2,048)
+├── RMSNorm
+└── LM Head (2,048 → 32,000, tied weights)
+```
 
 ```
 CyberLLM-350M
@@ -54,12 +71,12 @@ CyberLLM-350M
 
 ## What I Built (End-to-End)
 
-### 1. Custom Tokenizer
-- Trained a 32,000-token SentencePiece BPE tokenizer on a cybersecurity-weighted corpus
+### 1. Custom Tokeniser
+- Trained a 32,000-token SentencePiece BPE tokeniser on a cybersecurity-weighted corpus, shared by both models
 - Includes security-specific vocabulary (CVE IDs, MITRE techniques, tool names)
 
 ### 2. Data Pipeline
-Collected and processed 3.4B tokens from 10+ sources:
+Collected and processed 3.4B tokens from 10+ sources for the 350M run. The 1B run downloaded Primus-FineWeb and Primus-Seed again and used the same kinds of sources:
 
 | Source | Tokens | Description |
 |--------|--------|-------------|
@@ -76,25 +93,27 @@ Collected and processed 3.4B tokens from 10+ sources:
 
 ### 3. Transformer Architecture
 - Implemented a LLaMA-3 style transformer from scratch in PyTorch
-- Grouped Query Attention (GQA) with 16 query heads and 4 KV heads
+- Grouped Query Attention (GQA): 32 query and 8 KV heads in the 1B, 16 and 4 in the 350M
 - SwiGLU activation in feed-forward layers
 - RoPE positional encoding
 - RMSNorm pre-normalization
 
 ### 4. Pretraining
-- 5B tokens on NVIDIA A40 48GB GPU
+- **CyberLLM-1B:** 7.0B tokens over 35,603 steps (196,608 tokens per step, sequence length 1,024) with gradient checkpointing, 254 hours on an A40 48GB at about 7,000 tokens/s
+- **CyberLLM-350M:** 5B tokens on an A40 48GB, loss 9.2 → 3.8 over 19,073 steps
 - BF16 mixed precision training
 - Cosine learning rate schedule with warmup
-- Loss: 9.2 → 3.8 over 19,073 steps
 
 ### 5. Supervised Fine-Tuning (SFT)
-- 3,750 cybersecurity instruction-response pairs
+- 3,750 cybersecurity instruction-response pairs, used for both models
 - Topics: incident response, vulnerability analysis, threat detection, security architecture
-- 3 epochs, validation loss: 1.28
+- Both: 3 epochs at learning rate 2e-5, full fine-tune (not LoRA)
+- 350M validation loss: 1.28. The 1B's SFT validation loss wasn't logged
 
-### 6. Web Interface
-- Local Flask app with real-time inference on Apple M4 MPS
-- React portfolio demo with pre-generated responses
+### 6. Live Demo and Web Interfaces
+- **SOC dashboard** (`cyberllm-soc/`): a React app for alert triage, MITRE ATT&CK mapping and playbook generation, hosted on Vercel at [omkarthombre.com/cyberllm](https://www.omkarthombre.com/cyberllm/)
+- **Inference API** (`space/`): a FastAPI app on a Hugging Face Space (CPU tier) serving the 1B with a KV cache. If the API is asleep or unreachable, the dashboard falls back to answers pre-generated by the 350M
+- **Local Flask app** (`web/`): real-time inference on Apple M4 MPS
 
 ## Quick Start
 
@@ -110,20 +129,31 @@ pip install torch sentencepiece pyyaml flask
 git clone https://github.com/Omkarth/CyberLLM.git
 cd CyberLLM
 
-# Download trained model from HuggingFace
+# Download the 350M (about 1.2 GB) from Hugging Face
 pip install huggingface_hub
 python -c "
 from huggingface_hub import hf_hub_download
-hf_hub_download(repo_id='Omkarth/CyberLLM-350M', filename='model.pt', local_dir='checkpoints')
+hf_hub_download(repo_id='Omk07/CyberLLM-350M', filename='model.pt', local_dir='checkpoints/350m')
+"
+
+# Or download the 1B SFT model (about 4.5 GB)
+python -c "
+from huggingface_hub import hf_hub_download
+hf_hub_download(repo_id='Omk07/CyberLLM-1B', filename='sft_best/model.pt', local_dir='checkpoints/1b')
 "
 ```
 
+The shared tokeniser is already in the repo at `tokenizer/cybersec_tokenizer.model`.
+
 ### Chat (CLI)
 ```bash
-python training/chat.py --question "What is SQL injection?"
+python training/chat.py --model checkpoints/350m/model.pt --question "What is SQL injection?"
+
+# The 1B
+python training/chat.py --model checkpoints/1b/sft_best/model.pt --config configs/model_1b.yaml
 
 # Interactive mode
-python training/chat.py
+python training/chat.py --model checkpoints/350m/model.pt
 ```
 
 ### Web Interface
@@ -152,8 +182,9 @@ python data/pipeline/02_clean_filter.py --skip-dedup --security-oversample 2
 # 5. Tokenize into shards
 python data/pipeline/03_tokenize_shard.py
 
-# 6. Pretrain (requires GPU — ~50 hours on A40)
+# 6. Pretrain (requires a GPU; see the model card for times)
 python training/pretrain.py --config configs/model_350m.yaml
+#    or the 1B: see training/RUNPOD_1B_GUIDE.md and training/train_1b.sh
 
 # 7. SFT
 python training/sft.py \
@@ -176,7 +207,7 @@ cyberllm/
 │   ├── layers.py              # RMSNorm, SwiGLU, RoPE, GQA
 │   └── transformer.py         # Full transformer + generation
 ├── tokenizer/
-│   ├── train_tokenizer.py     # SentencePiece BPE training
+│   ├── train_tokenizer.py     # SentencePiece BPE tokeniser training
 │   └── cybersec_tokenizer.model
 ├── data/
 │   ├── pipeline/
@@ -191,18 +222,39 @@ cyberllm/
 │   ├── pretrain.py            # Pretraining loop
 │   ├── sft.py                 # Supervised fine-tuning
 │   ├── chat.py                # CLI chat interface
-│   └── train_350m.sh          # RunPod deployment script
+│   ├── train_350m.sh          # RunPod script (350M)
+│   ├── train_1b.sh            # RunPod script (1B)
+│   └── RUNPOD_1B_GUIDE.md     # 1B pretraining guide
 ├── web/
 │   └── app.py                 # Flask web interface
+├── space/                     # FastAPI inference API (Hugging Face Space)
+├── cyberllm-soc/              # React SOC dashboard (Vercel)
 ├── configs/
 │   ├── model_125m.yaml        # 125M config (v1)
-│   └── model_350m.yaml        # 350M config (v2)
+│   ├── model_350m.yaml        # 350M config (v2)
+│   └── model_1b.yaml          # 1B config (v3)
 └── scripts/
     ├── count_params.py
+    ├── count_token_ids.py     # Finds never-seen token IDs to block
     └── verify_environment.py
 ```
 
-## Training Loss Curve
+## Training Loss Curve (1B)
+
+```
+Step      Training loss
+─────────────────────────────
+10        9.88
+4,000     4.31
+5,600     3.95
+15,000    ~3.6
+22,000    ~3.5–3.7
+35,603    ~3.5    Training complete (best batch 3.29)
+```
+
+These are single-batch training losses from a different data mix to the 350M's, so the two curves aren't directly comparable.
+
+## Training Loss Curve (350M)
 
 ```
 Step      Loss    Notes
@@ -223,9 +275,10 @@ SFT       1.28    After instruction tuning
 
 ## Limitations
 
-- **350M parameters is small** — the model handles common security topics well but struggles with niche technical details
-- **Repetition** — can sometimes repeat phrases or concepts
-- **Hallucination** — may generate plausible but incorrect technical details
+- **Small models** — both handle common security topics but struggle with niche technical details. The 1B is more coherent and repeats itself far less than the 350M
+- **Memorisation** — the best answers often echo the SFT data closely
+- **Hallucination** — both models can make up plausible but wrong details, including CVE and ATT&CK IDs
+- **Capitalised spellings** — the tokeniser splits capitalised security terms into rare pieces, so words like "Penetration" are sometimes misspelt
 - **Not a security tool** — this is a research/educational project, not a production security advisor
 
 ## What I Learned
@@ -238,10 +291,10 @@ SFT       1.28    After instruction tuning
 ## Tech Stack
 
 - **Framework**: PyTorch
-- **Tokenizer**: SentencePiece
+- **Tokeniser**: SentencePiece
 - **Training**: RunPod (NVIDIA A40 48GB)
-- **Inference**: Apple M4 MPS / CUDA
-- **Web**: Flask + vanilla HTML/CSS/JS
+- **Inference**: Hugging Face Spaces (CPU), Apple M4 MPS, CUDA
+- **Web**: React + Vite (Vercel), FastAPI, Flask
 - **Data**: HuggingFace Datasets, ArXiv API, NIST, MITRE
 
 ## Author
@@ -252,4 +305,4 @@ Master of Computer Science, University of Adelaide
 
 ## License
 
-This project is for educational and research purposes. The trained model weights are available on [HuggingFace](https://huggingface.co/Omkarth/CyberLLM-350M).
+This project is for educational and research purposes. The trained model weights are available on Hugging Face: [CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B) and [CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM-350M).
