@@ -308,7 +308,7 @@ SFT       1.28    After instruction tuning
 
 **Omkar Thombre**  
 Master of Computer Science, University of Adelaide  
-[Portfolio](https://www.omkarthombre.com/) · [LinkedIn](https://linkedin.com/in/omkar-thombre-7a90a6262/) · [GitHub](https://github.com/Omkarth)
+[Portfolio](https://www.omkarthombre.com/) · [LinkedIn](https://linkedin.com/in/omkar-thombre/) · [GitHub](https://github.com/Omkarth)
 
 ## License
 
