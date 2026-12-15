@@ -315,7 +315,7 @@ input::placeholder{color:#252a38}`}</style>
                     {loading?(
                       <div style={{display:"flex",alignItems:"center",gap:6,color:"#2a3048"}}>
                         {[0,1,2].map(i=><div key={i} style={{width:4,height:4,borderRadius:"50%",background:"#00e87b",animation:`p2 1.4s infinite ${i*.2}s`}}/>)}
-                        <span style={{fontSize:11,fontFamily:mono}}>{apiUp?"Analysing with CyberLLM (about 20 s)...":"Loading..."}</span>
+                        <span style={{fontSize:11,fontFamily:mono}}>{apiUp?"Analysing with CyberLLM (about 20–40 s)...":"Loading..."}</span>
                       </div>
                     ):(
                       <div style={{animation:"fs .4s ease"}}>
