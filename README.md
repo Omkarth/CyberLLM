@@ -310,6 +310,6 @@ SFT       1.28    After instruction tuning
 Master of Computer Science, University of Adelaide  
 [Portfolio](https://www.omkarthombre.com/) · [LinkedIn](https://linkedin.com/in/omkar-thombre/) · [GitHub](https://github.com/Omkarth)
 
-## License
+## Licence
 
-This project is for educational and research purposes. The trained model weights are available on Hugging Face: [CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B) and [CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM-350M).
+This project is for educational and research purposes. The trained model weights, [CyberLLM-1B](https://huggingface.co/Omk07/CyberLLM-1B) and [CyberLLM-350M](https://huggingface.co/Omk07/CyberLLM-350M) on Hugging Face, are released under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): you can use, share and adapt them for non-commercial purposes, as long as you credit the author. Commercial use isn't permitted.
