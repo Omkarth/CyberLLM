@@ -117,7 +117,9 @@ class CyberLLM(nn.Module):
 
         Args:
             input_ids: Token IDs (batch, seq_len)
-            labels: Target token IDs for loss (batch, seq_len). Optional.
+            labels: Token IDs for the loss (batch, seq_len), NOT pre-shifted:
+                normally the same as input_ids (with -100 where no loss is
+                wanted). forward() shifts them so logits at t predict t+1.
             kv_caches: List of KV caches per layer (for inference). Optional.
 
         Returns:
