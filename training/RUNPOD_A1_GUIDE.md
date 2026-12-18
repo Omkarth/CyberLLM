@@ -8,8 +8,9 @@ A1 continues pretraining the 1B base (`pretrained_1b.pt`) for 100M tokens:
   spaces are kept (`tokenizer/variants.py`);
 - **2,048-token sequences**: the full context, which the original run never
   trained;
-- **data**: 40% Primus-FineWeb, 10% Primus-Seed, 20% FineWeb-Edu (sample-10BT),
-  30% codeparrot-clean, with formatting kept. 2M tokens are held out for
+- **data**: 50% Primus-FineWeb, 10% Primus-Seed, 25% FineWeb-Edu (sample-10BT),
+  15% codeparrot-clean, with formatting kept. Code is limited to 15% because
+  each indentation space is its own token. 2M tokens are held out for
   validation.
 
 One script, `training/a1_runpod.sh`, does everything on the pod. Commands
