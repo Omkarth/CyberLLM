@@ -44,10 +44,11 @@ EOS_ID = 3
 MAX_DOC_CHARS = 100_000
 WS_PIECES = ("<0x0A>", "<0x09>", "<0x0D>")
 
-# name: (hf id, config, text field)
+# name: (hf id, config, text field). Other common field names are tried if
+# the named one is missing (see stream_texts).
 SOURCES = {
-    "primus_fineweb": ("trendmicro-ailab/Primus-FineWeb", None, "text"),
-    "primus_seed": ("trendmicro-ailab/Primus-Seed", None, "text"),
+    "primus_fineweb": ("trendmicro-ailab/Primus-FineWeb", None, "content"),
+    "primus_seed": ("trendmicro-ailab/Primus-Seed", None, "content"),
     "fineweb_edu": ("HuggingFaceFW/fineweb-edu", "sample-10BT", "text"),
     "codeparrot": ("codeparrot/codeparrot-clean", None, "content"),
 }
@@ -65,16 +66,30 @@ def parse_mix(spec):
     return {k: v / total for k, v in mix.items()}
 
 
+FALLBACK_FIELDS = ("text", "content", "document", "passage")
+FAIL_FAST_ROWS = 500
+
+
 def stream_texts(name, seed):
+    """Yield document texts. Stops with an error if the first FAIL_FAST_ROWS
+    rows have no usable text, instead of reading the whole dataset for nothing
+    (a wrong field name would otherwise stall a paid run)."""
     from datasets import load_dataset
 
     hf_id, config, field = SOURCES[name]
+    fields = (field,) + tuple(f for f in FALLBACK_FIELDS if f != field)
     ds = load_dataset(hf_id, config, split="train", streaming=True)
     ds = ds.shuffle(seed=seed, buffer_size=10_000)
+    seen = found = 0
     for row in ds:
-        text = row.get(field)
-        if isinstance(text, str) and text.strip():
+        seen += 1
+        text = next((row[f] for f in fields if isinstance(row.get(f), str)), None)
+        if text is not None and text.strip():
+            found += 1
             yield text[:MAX_DOC_CHARS]
+        elif found == 0 and seen >= FAIL_FAST_ROWS:
+            raise SystemExit(f"[{name}] no text in the first {seen} rows of {hf_id}; "
+                             f"tried fields {fields}, row has {list(row)}")
 
 
 class ShardWriter:
