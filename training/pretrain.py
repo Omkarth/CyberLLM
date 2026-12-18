@@ -45,6 +45,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from model.config import ModelConfig, TrainingConfig
 from model.transformer import CyberLLM
 from data.dataloader import CyberLLMDataset, create_dataloader
+from training.val_eval import ValSet, evaluate
 
 
 # ============================================================================
@@ -137,8 +138,18 @@ def train(
     wandb_project: str = "cyberllm",
     wandb_run_name: str = None,
     device: str = "cuda",
+    init_weights: str = None,
+    val_dir: str = None,
+    val_windows: int = 64,
 ):
-    """Main training loop."""
+    """Main training loop.
+
+    init_weights: a plain state_dict (e.g. pretrained_1b.pt) to start from, with
+        a fresh optimiser and schedule. Use resume_from to continue a run.
+    val_dir: val shards from data/pipeline/a1_build_shards.py; next-token loss is
+        measured before training, every eval_interval_steps and at the end, and
+        written to <checkpoint_dir>/val_history.json.
+    """
     print("╔════════════════════════════════════════════════════════════╗")
     print("║        CyberLLM — Pretraining                            ║")
     print("╚════════════════════════════════════════════════════════════╝")
@@ -161,7 +172,15 @@ def train(
 
     # ── Model ──
     print(f"\n  Model: {model_config.name}")
-    model = CyberLLM(model_config).to(device)
+    model = CyberLLM(model_config)
+    if init_weights:
+        state = torch.load(init_weights, map_location="cpu", weights_only=False, mmap=True)
+        if isinstance(state, dict) and "model_state_dict" in state:
+            state = state["model_state_dict"]
+        state = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state.items()}
+        model.load_state_dict(state)
+        print(f"  Initial weights: {init_weights}")
+    model = model.to(device)
     model.enable_gradient_checkpointing()  # Save memory
 
     n_params = model.count_parameters()
@@ -222,6 +241,36 @@ def train(
     if resume_from:
         start_step, start_epoch, _ = load_checkpoint(resume_from, model, optimizer, device)
 
+    # The LR is otherwise only set after each optimiser step, so the first step
+    # would run at the peak rate and skip warm-up.
+    for param_group in optimizer.param_groups:
+        param_group["lr"] = get_lr(start_step, train_config)
+
+    # ── Validation ──
+    valset, val_history = None, []
+    val_path = Path(checkpoint_dir) / "val_history.json"
+
+    def run_val(step):
+        if valset is None:
+            return
+        t = time.time()
+        res = evaluate(model, valset, device, batch_size=train_config.micro_batch_size,
+                       amp_dtype=dtype if use_amp else None)
+        res["step"] = step
+        res["tokens_processed"] = step * train_config.tokens_per_step
+        val_history.append(res)
+        Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
+        val_path.write_text(json.dumps(val_history, indent=2) + "\n")
+        parts = " | ".join(f"{k[4:]} {v:.4f}" for k, v in res.items()
+                           if k.startswith("val/loss") and v is not None)
+        print(f"  [val] step {step}: {parts} ({time.time() - t:.0f}s)")
+        if use_wandb:
+            wandb.log({k: v for k, v in res.items() if k.startswith("val/")}, step=step)
+
+    if val_dir:
+        valset = ValSet(val_dir, train_config.sequence_length, val_windows)
+        print(f"  Val: {len(valset.windows)} windows of {train_config.sequence_length} from {val_dir}")
+
     # ── W&B ──
     use_wandb = False
     try:
@@ -260,6 +309,7 @@ def train(
     print(f"  Starting training from step {start_step}")
     print(f"{'━'*60}\n")
 
+    run_val(start_step)
     model.train()
     # Training loop
 
@@ -347,6 +397,9 @@ def train(
 
                     step_start = time.time()
 
+                if global_step % train_config.eval_interval_steps == 0:
+                    run_val(global_step)
+
                 # ── Checkpointing ──
                 if global_step % train_config.save_interval_steps == 0:
                     save_checkpoint(
@@ -363,9 +416,13 @@ def train(
                             {"model": model_config.__dict__, "training": train_config.__dict__},
                             str(Path(checkpoint_dir) / "best"),
                         )
+                        cleanup_old_checkpoints(str(Path(checkpoint_dir) / "best"), 1)
 
         epoch += 1
         print(f"\n  📚 Epoch {epoch} complete (tokens so far: {tokens_processed:,})\n")
+
+    if not val_history or val_history[-1]["step"] != global_step:
+        run_val(global_step)
 
     # ── Final save ──
     print(f"\n{'━'*60}")
@@ -495,6 +552,11 @@ def main():
     parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override micro batch size")
     parser.add_argument("--grad-accum", type=int, default=None, help="Override gradient accumulation")
+    parser.add_argument("--init-weights", type=str, default=None,
+                       help="Start from this state_dict with a fresh optimiser (continued pretraining)")
+    parser.add_argument("--val-shard-dir", type=str, default=None,
+                       help="Val shards (a1_build_shards.py layout) for next-token val loss")
+    parser.add_argument("--val-windows", type=int, default=64, help="Val windows per evaluation")
 
     args = parser.parse_args()
 
@@ -543,6 +605,9 @@ def main():
         wandb_project=args.wandb_project,
         wandb_run_name=args.wandb_name,
         device=device,
+        init_weights=args.init_weights,
+        val_dir=args.val_shard_dir,
+        val_windows=args.val_windows,
     )
 
 

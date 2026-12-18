@@ -1,0 +1,63 @@
+# ============================================================================
+# CyberLLM — 1B, experiment A1: continued pretraining
+# Same architecture as model_1b.yaml. Starts from pretrained_1b.pt
+# (--init-weights) with a fresh optimiser, on shards from
+# data/pipeline/a1_build_shards.py (option A+ tokeniser, formatting kept),
+# with the next-token objective (double label shift fixed).
+# ============================================================================
+
+model:
+  name: "cyberllm-1b"
+  architecture: "llama"
+
+  vocab_size: 32000
+  hidden_size: 2048
+  num_layers: 24
+  max_position_embeddings: 2048
+
+  num_attention_heads: 32
+  num_kv_heads: 8                  # GQA ratio: 32/8 = 4
+  head_dim: 64
+
+  intermediate_size: 5504          # SwiGLU FFN dim
+  hidden_act: "silu"
+
+  norm_type: "rmsnorm"
+  rms_norm_eps: 1.0e-5
+
+  position_encoding: "rope"
+  rope_theta: 10000.0
+  rope_scaling: null
+
+  tie_word_embeddings: true
+  attention_dropout: 0.0
+  hidden_dropout: 0.0
+  initializer_range: 0.02
+
+training:
+  optimizer: "adamw"
+  learning_rate: 1.0e-4            # re-warm; the original run ended at 3e-5
+  min_learning_rate: 1.0e-5
+  weight_decay: 0.1
+  adam_beta1: 0.9
+  adam_beta2: 0.95
+  adam_epsilon: 1.0e-8
+  max_grad_norm: 1.0
+
+  lr_scheduler: "cosine"
+  warmup_steps: 30
+  total_tokens: 100_000_000        # ~508 steps
+
+  # 2048-token sequences: the full context, which the original run never trained.
+  # Effective batch = 2 * 48 * 2048 = 196,608 tokens/step (same as the original run).
+  # If it runs out of memory: --batch-size 1 --grad-accum 96
+  micro_batch_size: 2
+  gradient_accumulation_steps: 48
+  sequence_length: 2048
+
+  mixed_precision: "bf16"
+
+  save_interval_steps: 100
+  eval_interval_steps: 25
+  log_interval_steps: 5
+  keep_last_n_checkpoints: 1       # full checkpoints with optimiser state are ~13.6 GB
