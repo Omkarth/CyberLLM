@@ -22,7 +22,8 @@ Usage:
     
     for batch in dataloader:
         input_ids = batch["input_ids"]   # (B, seq_len)
-        labels = batch["labels"]         # (B, seq_len) — shifted by 1
+        labels = batch["labels"]         # (B, seq_len), equal to input_ids;
+                                         # the model shifts them internally
         break
 """
 
@@ -42,7 +43,8 @@ class CyberLLMDataset(IterableDataset):
     
     Reads tokenized numpy shards from disk, concatenates them into a
     continuous token stream, and yields (input_ids, labels) pairs of
-    fixed sequence length.
+    fixed sequence length. labels equals input_ids: CyberLLM.forward()
+    shifts them so the logits at t are scored against token t+1.
     
     Memory efficient: only one shard is loaded at a time.
     """
@@ -80,7 +82,7 @@ class CyberLLMDataset(IterableDataset):
                 np.load(p, mmap_mode="r").shape[0] for p in self.shard_paths
             )
         
-        self.total_sequences = self.total_tokens // (self.seq_len + 1)
+        self.total_sequences = self.total_tokens // self.seq_len
     
     def set_epoch(self, epoch: int):
         """Set the epoch for shuffling."""
@@ -127,13 +129,15 @@ class CyberLLMDataset(IterableDataset):
             token_buffer = np.concatenate([token_buffer, shard_tokens])
             
             # Yield complete sequences from buffer
-            while len(token_buffer) >= self.seq_len + 1:
-                # Extract one sequence
-                chunk = token_buffer[:self.seq_len + 1]
-                token_buffer = token_buffer[self.seq_len:]  # Overlap by 1 for next target
+            while len(token_buffer) >= self.seq_len:
+                # Extract one sequence. Labels are the inputs themselves:
+                # CyberLLM.forward() shifts them (logits[:, :-1] vs labels[:, 1:]).
+                # Shifting here as well trains logits at t against token t+2.
+                chunk = token_buffer[:self.seq_len]
+                token_buffer = token_buffer[self.seq_len:]
                 
-                input_ids = torch.from_numpy(chunk[:-1].astype(np.int64))
-                labels = torch.from_numpy(chunk[1:].astype(np.int64))
+                input_ids = torch.from_numpy(chunk.astype(np.int64))
+                labels = input_ids.clone()
                 
                 yield {
                     "input_ids": input_ids,
@@ -260,9 +264,9 @@ def test_dataloader():
         print(f"  input_ids range: [{input_ids.min()}, {input_ids.max()}]")
         print(f"  labels range:    [{labels.min()}, {labels.max()}]")
         
-        # Verify labels are shifted by 1
-        assert (input_ids[:, 1:] == labels[:, :-1]).all(), "Labels should be input shifted by 1"
-        print(f"  ✅ Labels correctly shifted")
+        # Labels must equal the inputs: CyberLLM.forward() does the shift.
+        assert (input_ids == labels).all(), "Labels should equal input_ids (the model shifts them)"
+        print(f"  ✅ Labels equal input_ids")
         
         if i >= 2:
             break
