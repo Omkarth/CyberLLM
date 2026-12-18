@@ -64,9 +64,10 @@ def documents():
     rec = PROJECT_ROOT / "tests" / "fixtures" / "recon"
     for p in sorted(rec.glob("*")):
         docs[f"recon/{p.name}"] = ("recon", p.read_text(encoding="utf-8", newline=""))
-    pylib = Path(f"/usr/lib/python3.{sys.version_info.minor}")
-    if not pylib.exists():
-        pylib = Path(sorted(Path("/usr/lib").glob("python3.*"))[-1])
+    # Standard-library files of the running Python. Their text differs between
+    # Python versions, so compare code/* rows only across runs on the same one.
+    import sysconfig
+    pylib = Path(sysconfig.get_paths()["stdlib"])
     for name in ["textwrap.py", "shlex.py", "ipaddress.py", "base64.py"]:
         p = pylib / name
         if p.exists():
@@ -206,7 +207,8 @@ def main():
         print(f"\n--- greedy continuation, {label} ---\n{text!r}")
 
     if args.out:
-        args.out.write_text(json.dumps({"docs": rows, "generations": gens}, indent=2) + "\n")
+        args.out.write_text(json.dumps({"docs": rows, "generations": gens,
+                                        "python": sys.version.split()[0]}, indent=2) + "\n")
         print(f"\nwrote {args.out}")
 
 
