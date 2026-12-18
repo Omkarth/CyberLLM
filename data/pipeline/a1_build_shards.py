@@ -52,7 +52,10 @@ SOURCES = {
     "fineweb_edu": ("HuggingFaceFW/fineweb-edu", "sample-10BT", "text"),
     "codeparrot": ("codeparrot/codeparrot-clean", None, "content"),
 }
-DEFAULT_MIX = "primus_fineweb=0.40,primus_seed=0.10,fineweb_edu=0.20,codeparrot=0.30"
+# Code is kept to 15%: with the A+ tokeniser each indentation space is its own
+# token (36.6% of codeparrot tokens in a 400-document sample), so at 30% code
+# about 11% of the budget would go on single spaces.
+DEFAULT_MIX = "primus_fineweb=0.50,primus_seed=0.10,fineweb_edu=0.25,codeparrot=0.15"
 
 
 def parse_mix(spec):
