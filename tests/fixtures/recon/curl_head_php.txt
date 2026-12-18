@@ -1,0 +1,11 @@
+HTTP/1.1 200 OK
+Server: Apache/2.4.29 (Ubuntu)
+Date: Fri, 18 Dec 2026 00:12:44 GMT
+Content-Type: text/html; charset=UTF-8
+Connection: keep-alive
+X-Powered-By: PHP/7.2.24-0ubuntu0.18.04.17
+Set-Cookie: PHPSESSID=9k2m4q7r1t3v5x8z0b2d4f6h8j; path=/
+Expires: Thu, 19 Nov 1981 08:52:00 GMT
+Cache-Control: no-store, no-cache, must-revalidate
+Pragma: no-cache
+
