@@ -1,0 +1,35 @@
+*   Trying 192.0.2.40:443...
+* Connected to app.example.test (192.0.2.40) port 443
+* ALPN: curl offers h2,http/1.1
+* TLSv1.3 (OUT), TLS handshake, Client hello (1):
+* TLSv1.3 (IN), TLS handshake, Server hello (2):
+* TLSv1.2 (IN), TLS handshake, Certificate (11):
+* TLSv1.2 (IN), TLS handshake, Server key exchange (12):
+* TLSv1.2 (IN), TLS handshake, Server finished (14):
+* SSL connection using TLSv1.2 / ECDHE-RSA-AES128-GCM-SHA256
+* ALPN: server accepted http/1.1
+* Server certificate:
+*  subject: CN=app.example.test
+*  start date: Mar  1 00:00:00 2026 GMT
+*  expire date: May 30 23:59:59 2026 GMT
+*  issuer: C=US; O=Let's Encrypt; CN=R3
+*  SSL certificate verify result: certificate has expired (10), continuing anyway.
+> GET / HTTP/1.1
+> Host: app.example.test
+> User-Agent: curl/8.4.0
+> Accept: */*
+> 
+< HTTP/1.1 302 Found
+< Server: Microsoft-IIS/10.0
+< X-Powered-By: ASP.NET
+< X-AspNet-Version: 4.0.30319
+< Location: /login.aspx?ReturnUrl=%2f
+< Set-Cookie: ASP.NET_SessionId=w1x2y3z4a5b6c7d8e9f0g1h2; path=/; HttpOnly
+< Access-Control-Allow-Origin: *
+< Content-Length: 142
+< Date: Fri, 18 Dec 2026 00:20:05 GMT
+< 
+<html><head><title>Object moved</title></head><body>
+<h2>Object moved to <a href="/login.aspx?ReturnUrl=%2f">here</a>.</h2>
+</body></html>
+* Connection #0 to host app.example.test left intact

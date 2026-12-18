@@ -1,0 +1,23 @@
+{
+  "target": "192.0.2.10",
+  "services": [
+    {
+      "port": 22,
+      "protocol": "tcp",
+      "service": "ssh",
+      "product": "OpenSSH",
+      "version": "8.9p1"
+    },
+    {
+      "port": 80,
+      "protocol": "tcp",
+      "service": "http",
+      "product": "nginx",
+      "version": "1.18.0"
+    }
+  ],
+  "notable_headers": [],
+  "candidate_weaknesses": [
+    "Outdated nginx 1.18.0: check vendor advisories for this version"
+  ]
+}

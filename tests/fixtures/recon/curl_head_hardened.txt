@@ -1,0 +1,14 @@
+HTTP/2 200 
+date: Fri, 18 Dec 2026 00:31:10 GMT
+content-type: text/html; charset=utf-8
+server: cloudflare
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+content-security-policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.example.test
+x-frame-options: SAMEORIGIN
+x-content-type-options: nosniff
+referrer-policy: strict-origin-when-cross-origin
+permissions-policy: camera=(), microphone=(), geolocation=()
+cf-cache-status: DYNAMIC
+cf-ray: 8f3a1b2c4d5e6f70-SYD
+alt-svc: h3=":443"; ma=86400
+

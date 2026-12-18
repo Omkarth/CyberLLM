@@ -1,2 +1,5 @@
 # Ensure shell scripts always check out with LF so they run on Linux (RunPod).
 *.sh text eol=lf
+
+# Recon fixtures must keep their exact bytes (CRLF, tabs, trailing spaces)
+tests/fixtures/recon/** -text
